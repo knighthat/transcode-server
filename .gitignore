@@ -1,0 +1,13 @@
+.gradle/
+build/
+out/
+*.iml
+.idea/
+.vscode/
+.claude/
+.kotlin/
+data/
+*.db
+*.db-shm
+*.db-wal
+__pycache__/
