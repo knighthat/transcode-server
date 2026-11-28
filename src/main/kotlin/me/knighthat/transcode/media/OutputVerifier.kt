@@ -3,6 +3,7 @@ package me.knighthat.transcode.media
 import me.knighthat.transcode.config.TranscodeProperties
 import me.knighthat.transcode.job.ErrorCode
 import me.knighthat.transcode.pipeline.PipelineFailure
+import me.knighthat.transcode.pipeline.PipelineInterrupted
 import org.springframework.stereotype.Component
 import java.nio.file.Path
 import kotlin.math.abs
@@ -20,6 +21,7 @@ class OutputVerifier(
             val video = info.mainVideo ?: mismatch("The output has no video stream.")
             info to scanner.scan(output, info, video.index, cancellation = cancellation)
         } catch (e: ProbeException) {
+            if (cancellation?.isCancelled == true) throw PipelineInterrupted()
             mismatch("The output cannot be read.", e.log)
         }
 

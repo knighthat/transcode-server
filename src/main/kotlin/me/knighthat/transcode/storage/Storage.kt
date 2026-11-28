@@ -11,6 +11,11 @@ import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.UUID
 
+enum class FileRole { PARTIAL_UPLOAD, UPLOAD, WORK_DIRECTORY, OUTPUT, TEMPORARY_OUTPUT }
+
+/** A file or directory that carries a job id in its name. */
+data class StoredFile(val path: Path, val jobId: UUID, val role: FileRole)
+
 /** Every path the service touches. All of them are derived from a job id and nothing else. */
 @Component
 class Storage(properties: TranscodeProperties) {
@@ -53,6 +58,43 @@ class Storage(properties: TranscodeProperties) {
         deleteRecursively(workDirectory(id))
     }
 
+    /**
+     * Everything in the storage directories that follows the naming scheme above. Anything else is somebody
+     * else's file and is never reported, so never deleted.
+     */
+    fun storedFiles(): List<StoredFile> = buildList {
+        fun scan(directory: Path, pattern: Regex, role: (suffix: String) -> FileRole) {
+            Files.list(directory).use { entries ->
+                entries.forEach { path ->
+                    val match = pattern.matchEntire(path.fileName.toString()) ?: return@forEach
+                    add(StoredFile(path, UUID.fromString(match.groupValues[1]), role(match.groupValues.last())))
+                }
+            }
+        }
+        scan(uploads, Regex("($ID)\\.(part|upload)")) {
+            if (it == "part") FileRole.PARTIAL_UPLOAD else FileRole.UPLOAD
+        }
+        scan(work, Regex("($ID)")) { FileRole.WORK_DIRECTORY }
+        scan(outputs, Regex("($ID)\\.(?:mp4|mkv)(\\.tmp)?")) {
+            if (it.isEmpty()) FileRole.OUTPUT else FileRole.TEMPORARY_OUTPUT
+        }
+    }
+
+    /** Half-written files of work that was cut off. */
+    fun deleteTemporaryFiles() {
+        storedFiles().forEach { file ->
+            when (file.role) {
+                FileRole.TEMPORARY_OUTPUT -> Files.deleteIfExists(file.path)
+                FileRole.WORK_DIRECTORY -> if (Files.isDirectory(file.path)) {
+                    Files.list(file.path).use { entries ->
+                        entries.filter { it.fileName.toString().endsWith(".tmp") }.forEach(Files::delete)
+                    }
+                }
+                else -> Unit
+            }
+        }
+    }
+
     fun deleteRecursively(path: Path) {
         if (!Files.exists(path)) return
         Files.walkFileTree(path, object : SimpleFileVisitor<Path>() {
@@ -66,5 +108,9 @@ class Storage(properties: TranscodeProperties) {
                 return FileVisitResult.CONTINUE
             }
         })
+    }
+
+    private companion object {
+        const val ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
     }
 }

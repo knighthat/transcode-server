@@ -27,6 +27,13 @@ object FfmpegControl {
             if [ -n "${'$'}stage" ]; then
               echo "${'$'}*" >> "${'$'}control/log-${'$'}stage"
               while [ -f "${'$'}control/hold-${'$'}stage" ]; do /usr/bin/sleep 0.05; done
+              # A closed gate lets one invocation through per "allow" token.
+              while [ -f "${'$'}control/gate-${'$'}stage" ]; do
+                for token in "${'$'}control/allow-${'$'}stage-"*; do
+                  /usr/bin/rm "${'$'}token" 2>/dev/null && break 2
+                done
+                /usr/bin/sleep 0.05
+              done
               # Each token file is consumed by exactly one invocation.
               for token in "${'$'}control/fail-${'$'}stage-"*; do
                 /usr/bin/rm "${'$'}token" 2>/dev/null && { echo "injected failure" >&2; exit 1; }
@@ -51,6 +58,16 @@ object FfmpegControl {
 
     fun release(stage: Stage) {
         Files.deleteIfExists(directory.resolve("hold-$stage"))
+    }
+
+    /** Lets only [pass] more invocations of [stage] run; the rest wait until [openGate]. */
+    fun gate(stage: Stage, pass: Int) {
+        repeat(pass) { Files.createFile(directory.resolve("allow-$stage-$it")) }
+        Files.createFile(directory.resolve("gate-$stage"))
+    }
+
+    fun openGate(stage: Stage) {
+        Files.deleteIfExists(directory.resolve("gate-$stage"))
     }
 
     /** The next [times] invocations of [stage] exit with an error. */

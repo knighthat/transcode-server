@@ -116,6 +116,23 @@ class JobRepository(private val db: Database) {
             .param("id", id.toString()).update() == 1
     }
 
+    fun withStatus(statuses: Set<JobStatus>): List<Job> =
+        jdbc.sql("SELECT * FROM jobs WHERE status IN (:statuses)")
+            .param("statuses", statuses.map(JobStatus::name))
+            .query { rs, _ -> map(rs) }.list()
+
+    /** Expired uploads older than [expiredBefore] and finished jobs whose download window closed. */
+    fun pastDeadline(now: Instant, expiredBefore: Instant): List<UUID> =
+        jdbc.sql(
+            """
+            SELECT id FROM jobs
+            WHERE (status = 'EXPIRED' AND upload_expires_at <= :expiredBefore)
+               OR (status = 'FINISHED' AND download_expires_at <= :now)
+            """,
+        )
+            .param("expiredBefore", expiredBefore.epochSecond).param("now", now.epochSecond)
+            .query { rs, _ -> UUID.fromString(rs.getString("id")) }.list()
+
     fun overdueUploads(now: Instant): List<UUID> =
         jdbc.sql("SELECT id FROM jobs WHERE status IN (:statuses) AND upload_expires_at <= :now")
             .param("statuses", JobStatus.UPLOADABLE.map(JobStatus::name))

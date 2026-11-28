@@ -92,6 +92,17 @@ class SegmentRepository(private val db: Database) {
         ).params(status.name, if (countAttempt) 0 else 1, segment.jobId.toString(), segment.index).update()
     }
 
+    /** After a restart nothing is in progress, and a failure that did not fail its job gets another attempt. */
+    fun resetUnfinished(): Int = db.write {
+        it.sql("UPDATE segments SET status = 'PENDING', done_frames = 0 WHERE status IN ('IN_PROGRESS', 'FAILED')")
+            .update()
+    }
+
+    fun redo(segment: Segment) = db.write {
+        it.sql("UPDATE segments SET status = 'PENDING', done_frames = 0 WHERE job_id = ? AND idx = ?")
+            .params(segment.jobId.toString(), segment.index).update()
+    }
+
     private fun map(rs: java.sql.ResultSet) = Segment(
         jobId = UUID.fromString(rs.getString("job_id")),
         index = rs.getInt("idx"),

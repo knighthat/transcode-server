@@ -204,6 +204,8 @@ abstract class IntegrationTest {
             registry.add("transcode.threads-per-segment") { 2 }
             registry.add("transcode.ffmpeg-path") { FfmpegControl.executable.toString() }
             registry.add("transcode.stall-timeout-seconds") { 8 }
+            // Tests sweep by hand, at the moment they choose.
+            registry.add("transcode.sweep-interval-seconds") { 86_400 }
         }
     }
 }

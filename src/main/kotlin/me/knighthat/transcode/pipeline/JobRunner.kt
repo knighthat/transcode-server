@@ -110,6 +110,8 @@ class JobRunner(
         } catch (e: PipelineInterrupted) {
             log.info("Processing interrupted; it resumes later")
         } catch (e: PipelineFailure) {
+            // A tool that was killed because we are stopping may look like a failure of the job.
+            if (cancellation.isCancelled) return
             lifecycle.fail(job.id, e.code, e.message, e.log)
         } catch (e: Exception) {
             if (cancellation.isCancelled) return
