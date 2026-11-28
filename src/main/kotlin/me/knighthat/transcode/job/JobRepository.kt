@@ -138,6 +138,31 @@ class JobRepository(private val db: Database) {
         it.sql("DELETE FROM jobs WHERE id = ?").param(id.toString()).update()
     }
 
+    /** Takes the queued job whose upload completed first and moves it into its first processing state. */
+    fun claimNextQueued(): Job? = db.write {
+        it.sql(
+            """
+            UPDATE jobs SET status = CASE WHEN video_codec = 'copy' THEN 'MERGING' ELSE 'SPLITTING' END
+            WHERE id = (SELECT id FROM jobs WHERE status = 'QUEUED' ORDER BY upload_completed_at, rowid LIMIT 1)
+            RETURNING *
+            """,
+        ).query { rs, _ -> map(rs) }.optional().orElse(null)
+    }
+
+    /** The job that is being processed, if any. */
+    fun active(): Job? =
+        jdbc.sql("SELECT * FROM jobs WHERE status IN (:statuses) ORDER BY upload_completed_at, rowid LIMIT 1")
+            .param("statuses", JobStatus.PROCESSING.map(JobStatus::name))
+            .query { rs, _ -> map(rs) }.optional().orElse(null)
+
+    fun pipelineState(id: UUID): String? =
+        jdbc.sql("SELECT plan FROM jobs WHERE id = ?").param(id.toString())
+            .query { rs, _ -> rs.getString("plan") }.optional().orElse(null)
+
+    fun savePipelineState(id: UUID, state: String) = db.write {
+        it.sql("UPDATE jobs SET plan = ? WHERE id = ?").params(state, id.toString()).update()
+    }
+
     fun updateProgress(id: UUID, progress: Double) = db.write {
         it.sql("UPDATE jobs SET progress = ? WHERE id = ?").params(progress, id.toString()).update()
     }

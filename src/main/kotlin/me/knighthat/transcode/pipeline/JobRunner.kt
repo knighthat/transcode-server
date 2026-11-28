@@ -5,7 +5,6 @@ import me.knighthat.transcode.job.ErrorCode
 import me.knighthat.transcode.job.Job
 import me.knighthat.transcode.job.JobLifecycle
 import me.knighthat.transcode.job.JobRepository
-import me.knighthat.transcode.job.JobStatus
 import me.knighthat.transcode.media.Cancellation
 import me.knighthat.transcode.upload.JobQueued
 import org.slf4j.LoggerFactory
@@ -25,6 +24,7 @@ class JobRunner(
     private val jobs: JobRepository,
     private val lifecycle: JobLifecycle,
     private val copyPipeline: CopyPipeline,
+    private val segmentedPipeline: SegmentedPipeline,
 ) : SmartLifecycle {
     private val log = LoggerFactory.getLogger(javaClass)
     private val wakeUp = Semaphore(0)
@@ -98,22 +98,14 @@ class JobRunner(
         return true
     }
 
-    private fun claim(): Job? = db.write {
-        val pending = jobs.pendingInOrder()
-        pending.firstOrNull { it.status in JobStatus.PROCESSING }
-            ?: pending.firstOrNull { it.status == JobStatus.QUEUED }?.let { next ->
-                val first = if (next.output.copiesVideo) JobStatus.MERGING else JobStatus.SPLITTING
-                jobs.transition(next.id, JobStatus.QUEUED, first)
-                next.copy(status = first)
-            }
-    }
+    private fun claim(): Job? = db.write { jobs.active() ?: jobs.claimNextQueued() }
 
     private fun process(job: Job) {
         try {
             if (job.output.copiesVideo) {
                 copyPipeline.run(job, cancellation)
             } else {
-                throw PipelineFailure(ErrorCode.INTERNAL, "Video encoding is not implemented yet.")
+                segmentedPipeline.run(job, cancellation)
             }
         } catch (e: PipelineInterrupted) {
             log.info("Processing interrupted; it resumes later")

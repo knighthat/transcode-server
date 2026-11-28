@@ -38,6 +38,8 @@ kotlin {
     jvmToolchain(21)
     compilerOptions {
         freeCompilerArgs.add("-Xjsr305=strict")
+        // Lets Jackson rebuild the stored pipeline state from constructor parameter names.
+        javaParameters = true
         allWarningsAsErrors = false
     }
 }

@@ -1,0 +1,91 @@
+package me.knighthat.transcode.pipeline
+
+import me.knighthat.transcode.config.TranscodeProperties
+import me.knighthat.transcode.job.ErrorCode
+import me.knighthat.transcode.job.Eta
+import me.knighthat.transcode.job.Job
+import me.knighthat.transcode.job.Segment
+import me.knighthat.transcode.job.SegmentRepository
+import me.knighthat.transcode.job.ThroughputRepository
+import me.knighthat.transcode.media.Cancellation
+import me.knighthat.transcode.media.Ffmpeg
+import me.knighthat.transcode.media.PacketCounter
+import me.knighthat.transcode.storage.Storage
+import org.springframework.stereotype.Component
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+
+/** Encodes one video segment, keeping every frame and its timestamp. */
+@Component
+class SegmentEncoder(
+    private val ffmpeg: Ffmpeg,
+    private val counter: PacketCounter,
+    private val segments: SegmentRepository,
+    private val throughput: ThroughputRepository,
+    private val storage: Storage,
+    private val properties: TranscodeProperties,
+) {
+    fun encode(job: Job, state: PipelineState, segment: Segment, cancellation: Cancellation) {
+        val directory = storage.workDirectory(job.id)
+        val source = directory.resolve(segment.sourceName)
+        val target = directory.resolve(segment.outputName)
+        val temporary = directory.resolve("${segment.outputName}.tmp")
+
+        var reported = 0L
+        val started = System.nanoTime()
+        ffmpeg.run(arguments(job, state, segment, source, temporary), cancellation = cancellation) { progress ->
+            val now = System.nanoTime()
+            if (now - reported >= PROGRESS_INTERVAL_NANOS) {
+                reported = now
+                segments.updateProgress(segment, progress.frame)
+            }
+        }
+        val seconds = (System.nanoTime() - started) / 1e9
+
+        val frames = counter.videoPackets(temporary, "mov", cancellation)
+        if (frames != segment.frames) {
+            throw PipelineFailure(
+                ErrorCode.ENCODE_FAILED, "Segment ${segment.index} came out with $frames frames, not ${segment.frames}.",
+            )
+        }
+        Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE)
+        val fps = segment.frames / seconds
+        segments.markDone(segment, fps)
+        Files.deleteIfExists(source)
+
+        // The last few frames of a file say little about speed: start-up time dominates them.
+        if (segment.frames >= MIN_FRAMES_FOR_THROUGHPUT) {
+            val bucket = Eta.resolutionBucket(state.plan.width, state.plan.height)
+            throughput.record(job.output.videoCodec, job.output.preset!!, bucket, fps)
+        }
+    }
+
+    private fun arguments(job: Job, state: PipelineState, segment: Segment, source: Path, target: Path): List<String> {
+        val threads = properties.threadsPerSegment.toString()
+        val filters = buildList {
+            if (segment.skipHead > 0 || segment.skipTail > 0) {
+                add("select=gte(n\\,${segment.skipHead})*lt(n\\,${segment.skipHead + segment.frames})")
+            }
+            add("setpts=PTS-STARTPTS")
+        }
+        val rate = "${state.frameRate.numerator}/${state.frameRate.denominator}"
+        // -noautorotate: the stored picture stays as it is, and the merge re-applies the rotation.
+        return listOf("-filter_threads", "1") +
+            ffmpeg.input(source, listOf("nut"), listOf("-noautorotate", "-threads", threads)) +
+            listOf(
+                "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", filters.joinToString(","),
+                "-c:v", job.output.videoCodec, "-preset", job.output.preset!!, "-crf", job.output.crf.toString(),
+                "-pix_fmt", state.plan.pixelFormat!!,
+                // pools limits x265's threads (-threads does not); fps must be the same for every segment.
+                "-x265-params", "pools=$threads:fps=$rate:log-level=error",
+                "-fps_mode", "passthrough", "-enc_time_base:v", "demux",
+                "-map_metadata", "-1", "-f", "mp4", target.toString(),
+            )
+    }
+
+    private companion object {
+        const val PROGRESS_INTERVAL_NANOS = 1_000_000_000L
+        const val MIN_FRAMES_FOR_THROUGHPUT = 60
+    }
+}

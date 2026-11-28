@@ -102,6 +102,7 @@ abstract class IntegrationTest {
     @BeforeEach
     fun resetState() {
         // Nothing processes jobs unless a test asks for it, so that tests can arrange states by hand.
+        FfmpegControl.reset()
         runner.pause()
         clock.reset()
         disk.usable.set(FakeDiskSpace.PLENTY)
@@ -201,6 +202,8 @@ abstract class IntegrationTest {
             registry.add("transcode.max-queue-size") { 3 }
             registry.add("transcode.concurrent-segments") { 2 }
             registry.add("transcode.threads-per-segment") { 2 }
+            registry.add("transcode.ffmpeg-path") { FfmpegControl.executable.toString() }
+            registry.add("transcode.stall-timeout-seconds") { 8 }
         }
     }
 }

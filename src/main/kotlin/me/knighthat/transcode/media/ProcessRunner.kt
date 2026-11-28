@@ -17,14 +17,15 @@ data class ProcessResult(val outcome: Outcome, val exitCode: Int, val stderrTail
     val succeeded: Boolean get() = outcome == Outcome.EXITED && exitCode == 0
 }
 
-/** Lets the owner of a long-running process ask for it to be killed. */
-class Cancellation {
+/** Lets the owner of a long-running process ask for it to be killed; cancelling a parent cancels its children. */
+class Cancellation(private val parent: Cancellation? = null) {
     @Volatile
-    var isCancelled = false
-        private set
+    private var cancelled = false
+
+    val isCancelled: Boolean get() = cancelled || parent?.isCancelled == true
 
     fun cancel() {
-        isCancelled = true
+        cancelled = true
     }
 }
 
