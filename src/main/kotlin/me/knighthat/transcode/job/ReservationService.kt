@@ -22,6 +22,7 @@ data class ReservationRequest(
 class ReservationService(
     private val db: Database,
     private val jobs: JobRepository,
+    private val lifecycle: JobLifecycle,
     private val disk: DiskSpace,
     private val clock: Clock,
     private val properties: TranscodeProperties,
@@ -29,8 +30,14 @@ class ReservationService(
     private val log = LoggerFactory.getLogger(javaClass)
     private val random = SecureRandom()
 
+    fun reserve(request: ReservationRequest): Job {
+        // Overdue uploads give up their slot and their disk reservation before capacity is counted.
+        lifecycle.expireOverdueUploads()
+        return insertIfCapacity(request)
+    }
+
     /** Capacity check and insert share one write transaction, so concurrent requests cannot overshoot. */
-    fun reserve(request: ReservationRequest): Job = db.write {
+    private fun insertIfCapacity(request: ReservationRequest): Job = db.write {
         if (jobs.countByStatus(JobStatus.OCCUPYING) >= properties.maxQueueSize) {
             throw ApiException.unavailable(
                 "The queue is full (${properties.maxQueueSize} jobs). Try again later.", RETRY_AFTER_SECONDS,

@@ -96,6 +96,48 @@ class JobRepository(private val db: Database) {
             .param("height", height).param("id", id.toString()).update()
     }
 
+    /** Moves a job from [from] to [to]; `false` if it was not in [from]. */
+    fun transition(id: UUID, from: JobStatus, to: JobStatus): Boolean = db.write {
+        it.sql("UPDATE jobs SET status = :to WHERE id = :id AND status = :from")
+            .param("to", to.name).param("from", from.name).param("id", id.toString()).update() == 1
+    }
+
+    /** `false` if the job is gone or already over. */
+    fun markFailed(id: UUID, code: ErrorCode, message: String, errorLog: String?): Boolean = db.write {
+        it.sql(
+            """
+            UPDATE jobs SET status = 'FAILED', error_code = :code, error_message = :message, error_log = :log,
+                            reserved_bytes = 0, progress = NULL
+            WHERE id = :id AND status IN (:occupying)
+            """,
+        )
+            .param("code", code.name).param("message", message).param("log", errorLog)
+            .param("occupying", JobStatus.OCCUPYING.map(JobStatus::name))
+            .param("id", id.toString()).update() == 1
+    }
+
+    fun overdueUploads(now: Instant): List<UUID> =
+        jdbc.sql("SELECT id FROM jobs WHERE status IN (:statuses) AND upload_expires_at <= :now")
+            .param("statuses", JobStatus.UPLOADABLE.map(JobStatus::name))
+            .param("now", now.epochSecond)
+            .query { rs, _ -> UUID.fromString(rs.getString("id")) }
+            .list()
+
+    fun markExpired(id: UUID, now: Instant): Boolean = db.write {
+        it.sql(
+            """
+            UPDATE jobs SET status = 'EXPIRED', reserved_bytes = 0
+            WHERE id = :id AND status IN (:statuses) AND upload_expires_at <= :now
+            """,
+        )
+            .param("statuses", JobStatus.UPLOADABLE.map(JobStatus::name))
+            .param("now", now.epochSecond).param("id", id.toString()).update() == 1
+    }
+
+    fun delete(id: UUID) = db.write {
+        it.sql("DELETE FROM jobs WHERE id = ?").param(id.toString()).update()
+    }
+
     private fun map(rs: ResultSet): Job = Job(
         id = UUID.fromString(rs.getString("id")),
         status = JobStatus.valueOf(rs.getString("status")),

@@ -1,0 +1,44 @@
+package me.knighthat.transcode.job
+
+import org.springframework.stereotype.Service
+import java.time.Instant
+import java.util.UUID
+
+data class JobView(
+    val job: Job,
+    val queue: QueueView,
+    val progress: Double?,
+    val segments: SegmentSummary?,
+    val expires: Instant?,
+)
+
+@Service
+class StatusService(
+    private val lifecycle: JobLifecycle,
+    private val queue: QueueService,
+    private val segments: SegmentRepository,
+) {
+    fun view(id: UUID): JobView? {
+        val job = lifecycle.current(id) ?: return null
+        val summary = segments.summary(id)
+        return JobView(job, queue.view(job), progress(job, summary), summary, expires(job))
+    }
+
+    private fun progress(job: Job, summary: SegmentSummary?): Double? = when {
+        job.status == JobStatus.FINISHED -> 1.0
+        job.status !in JobStatus.PROCESSING -> null
+        summary != null && summary.totalFrames > 0 -> summary.doneFrames.toDouble() / summary.totalFrames
+        else -> job.progress
+    }
+
+    companion object {
+        /** The single `expires` field: which deadline it shows depends on the status. */
+        fun expires(job: Job): Instant? = when (job.status) {
+            JobStatus.RESERVED, JobStatus.UPLOADING, JobStatus.EXPIRED -> job.uploadExpiresAt
+            JobStatus.FINISHED -> job.downloadExpiresAt
+            JobStatus.VERIFYING, JobStatus.QUEUED, JobStatus.SPLITTING, JobStatus.TRANSCODING, JobStatus.MERGING,
+            JobStatus.FAILED, JobStatus.CANCELED,
+            -> null
+        }
+    }
+}

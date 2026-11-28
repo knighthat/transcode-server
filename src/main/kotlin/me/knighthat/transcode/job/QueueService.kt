@@ -13,6 +13,7 @@ data class QueueView(val position: Int?, val etaSeconds: Long?) {
 class QueueService(
     private val jobs: JobRepository,
     private val throughput: ThroughputRepository,
+    private val segments: SegmentRepository,
     private val properties: TranscodeProperties,
 ) {
     fun view(job: Job): QueueView {
@@ -25,8 +26,16 @@ class QueueService(
         val preset = job.output.preset ?: return null
         val width = job.width ?: return null
         val height = job.height ?: return null
-        val frames = job.estimatedFrames ?: return null
         val fps = throughput.fps(job.output.videoCodec, preset, Eta.resolutionBucket(width, height))
+
+        // Once a job is split, the real frame counts replace the estimate.
+        val split = segments.summary(job.id)
+        if (split != null) {
+            if (split.remainingSegments == 0) return 0.0
+            val parallel = minOf(split.remainingSegments, properties.concurrentSegments)
+            return Eta.encodeSeconds(split.remainingFrames, fps, parallel)
+        }
+        val frames = job.estimatedFrames ?: return null
         val parallel = Eta.expectedParallelism(
             job.estimatedDurationSeconds, properties.segmentSeconds, properties.concurrentSegments,
         )
