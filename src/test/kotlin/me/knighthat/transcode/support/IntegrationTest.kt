@@ -1,7 +1,7 @@
 package me.knighthat.transcode.support
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import me.knighthat.transcode.job.Database
 import me.knighthat.transcode.pipeline.JobRunner
 import me.knighthat.transcode.storage.DiskSpace
@@ -158,7 +158,7 @@ abstract class IntegrationTest {
         )
         check(response.statusCode() == 201) { String(response.body()) }
         val json = response.json()
-        return Reservation(UUID.fromString(json["id"].asText()), json["upload_url"].asText(), json)
+        return Reservation(UUID.fromString(json["id"].asString()), json["upload_url"].asString(), json)
     }
 
     protected fun head(path: String) =

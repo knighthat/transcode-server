@@ -167,7 +167,7 @@ class UploadService(
     )
 
     private fun tooLarge(size: Long) =
-        ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "The upload would exceed the declared size of $size bytes.")
+        ApiException(HttpStatus.CONTENT_TOO_LARGE, "The upload would exceed the declared size of $size bytes.")
 
     private companion object {
         const val BUFFER_BYTES = 256 * 1024

@@ -84,8 +84,8 @@ class UploadTest : IntegrationTest() {
         assertEquals(200, last.statusCode())
         assertEquals("1000", last.header("Upload-Offset"))
         val body = last.json()
-        assertEquals(reservation.id.toString(), body["id"].asText())
-        assertTrue(body["status"].asText() in setOf("VERIFYING", "QUEUED"))
+        assertEquals(reservation.id.toString(), body["id"].asString())
+        assertTrue(body["status"].asString() in setOf("VERIFYING", "QUEUED"))
         assertEquals(0, body["queue_position"].asInt())
         assertTrue(body.has("eta_seconds") && body["eta_seconds"].isNull) { "random bytes give no basis for an ETA" }
         assertFalse(Files.exists(storage.partialUpload(reservation.id)))
@@ -126,7 +126,7 @@ class UploadTest : IntegrationTest() {
             val response = patch(reservation.uploadUrl, it, content.copyOfRange(100, 200))
             assertEquals(409, response.statusCode())
             assertEquals("100", response.header("Upload-Offset"))
-            assertTrue("does not match" in response.json()["detail"].asText())
+            assertTrue("does not match" in response.json()["detail"].asString())
         }
         assertEquals(100, offsetOf(reservation.uploadUrl))
     }
@@ -265,7 +265,7 @@ class UploadTest : IntegrationTest() {
         assertFalse(Files.exists(storage.partialUpload(reservation.id)))
         val response = patch(reservation.uploadUrl, 20, content.copyOfRange(20, 30))
         assertEquals(410, response.statusCode())
-        assertTrue("deadline" in response.json()["detail"].asText())
+        assertTrue("deadline" in response.json()["detail"].asString())
     }
 
     @Test

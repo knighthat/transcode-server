@@ -1,7 +1,7 @@
 package me.knighthat.transcode
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.json.JsonMapper
 import me.knighthat.transcode.support.FfmpegControl
 import me.knighthat.transcode.support.FfmpegControl.Stage
 import me.knighthat.transcode.support.IntegrationTest
@@ -34,7 +34,7 @@ class RestartTest {
     private lateinit var storage: Path
 
     private val http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
-    private val mapper = ObjectMapper()
+    private val mapper = JsonMapper()
     private val port = ServerSocket(0).use { it.localPort }
     private val base = "http://localhost:$port"
     private var server: Process? = null
@@ -157,9 +157,9 @@ class RestartTest {
                 ),
             ),
         )
-        val id = reservation["id"].asText()
+        val id = reservation["id"].asString()
         send(
-            HttpRequest.newBuilder(URI(reservation["upload_url"].asText()))
+            HttpRequest.newBuilder(URI(reservation["upload_url"].asString()))
                 .header("Content-Type", "application/offset+octet-stream").header("Upload-Offset", "0")
                 .method("PATCH", HttpRequest.BodyPublishers.ofByteArray(source)),
         )
@@ -186,16 +186,16 @@ class RestartTest {
 
         FfmpegControl.openGate(Stage.ENCODE)
         start()
-        waitUntil("the job ends") { status()["status"].asText() in setOf("FINISHED", "FAILED") }
+        waitUntil("the job ends") { status()["status"].asString() in setOf("FINISHED", "FAILED") }
 
         val done = status()
-        assertEquals("FINISHED", done["status"].asText()) { storage.resolve("server.log").toFile().readText() }
+        assertEquals("FINISHED", done["status"].asString()) { storage.resolve("server.log").toFile().readText() }
         val total = done["segments"]["total"].asInt()
         // Before the stop: two finished and two cut off. Afterwards only the unfinished ones are encoded.
         assertEquals(4, encodedBefore)
         assertEquals(encodedBefore + total - 2, FfmpegControl.invocations(Stage.ENCODE).size)
         val file = storage.resolve("download.mp4")
-        Files.write(file, send(HttpRequest.newBuilder(URI(done["download_url"].asText()))).body())
+        Files.write(file, send(HttpRequest.newBuilder(URI(done["download_url"].asString()))).body())
         val frames = TestMedia.run(
             listOf(
                 "ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0", "-show_entries",

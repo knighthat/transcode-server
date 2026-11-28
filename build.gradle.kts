@@ -1,29 +1,26 @@
 plugins {
-    kotlin("jvm") version "2.4.10"
-    kotlin("plugin.spring") version "2.4.10"
-    id("org.springframework.boot") version "3.5.16"
+    kotlin("jvm") version "2.4.21"
+    kotlin("plugin.spring") version "2.4.21"
+    id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"
 }
 
 group = "me.knighthat"
 version = "0.1.0"
 
-// The Boot BOM pins an older Kotlin; keep the runtime in step with the compiler.
-extra["kotlin.version"] = "2.4.10"
-
 repositories {
     mavenCentral()
 }
 
 dependencies {
-    implementation("org.springframework.boot:spring-boot-starter-web")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
-    // Deliberately no jackson-module-kotlin: on Java 21 it takes kotlin-reflect locks inside Jackson's
-    // synchronized serializer cache, which pins every virtual-thread carrier and deadlocks the server.
+    // Deliberately no Jackson Kotlin module. The Jackson 2 one took kotlin-reflect locks inside a synchronized
+    // serializer cache, which on Java 21 pinned every virtual-thread carrier and deadlocked the server.
     implementation("org.jetbrains.kotlin:kotlin-reflect")
-    implementation("org.flywaydb:flyway-core")
+    implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.xerial:sqlite-jdbc")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test") {

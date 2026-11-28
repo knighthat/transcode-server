@@ -241,7 +241,7 @@ class LifecycleTest : PipelineTest() {
 
         // Its source was deleted after the encode, so the job cannot be completed.
         assertEquals(JobStatus.FAILED, jobs.find(id)!!.status)
-        assertEquals("INTERNAL", status(id)["error"]["code"].asText())
+        assertEquals("INTERNAL", status(id)["error"]["code"].asString())
         assertEquals(emptyList<Path>(), leftovers(id))
     }
 }

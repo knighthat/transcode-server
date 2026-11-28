@@ -34,7 +34,7 @@ class ReserveController(
         // Read with a hard limit: this body is a few hundred bytes, whatever the client claims.
         val body = request.inputStream.readNBytes(MAX_BODY_BYTES + 1)
         if (body.size > MAX_BODY_BYTES) {
-            throw ApiException(HttpStatus.PAYLOAD_TOO_LARGE, "The request body exceeds $MAX_BODY_BYTES bytes.")
+            throw ApiException(HttpStatus.CONTENT_TOO_LARGE, "The request body exceeds $MAX_BODY_BYTES bytes.")
         }
         val job = reservations.reserve(parser.parse(body))
         val base = ServletUriComponentsBuilder.fromContextPath(request).toUriString()

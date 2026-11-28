@@ -1,9 +1,5 @@
 package me.knighthat.transcode.api
 
-import com.fasterxml.jackson.core.JsonProcessingException
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import me.knighthat.transcode.codec.CodecRegistry
 import me.knighthat.transcode.codec.Container
 import me.knighthat.transcode.codec.ContainerMatrix
@@ -12,6 +8,11 @@ import me.knighthat.transcode.job.OtherStreams
 import me.knighthat.transcode.job.OutputSpec
 import me.knighthat.transcode.job.ReservationRequest
 import org.springframework.stereotype.Component
+import tools.jackson.core.JacksonException
+import tools.jackson.core.StreamReadFeature
+import tools.jackson.databind.DeserializationFeature
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 
 /**
  * Validates the reservation body field by field, on the JSON tree rather than on bound objects, so that
@@ -25,12 +26,12 @@ class ReserveRequestParser(
 ) {
     private val reader = objectMapper.reader()
         .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-        .with(com.fasterxml.jackson.core.StreamReadFeature.STRICT_DUPLICATE_DETECTION.mappedFeature())
+        .with(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
 
     fun parse(body: ByteArray): ReservationRequest {
         val root = try {
             reader.readTree(body)
-        } catch (e: JsonProcessingException) {
+        } catch (e: JacksonException) {
             fail("The request body is not valid JSON: ${e.originalMessage}")
         }
         val top = obj(root, "", setOf("file", "output", "retention"))
@@ -106,7 +107,7 @@ class ReserveRequestParser(
     private fun obj(node: JsonNode?, path: String, allowed: Set<String>): JsonNode {
         val name = path.ifEmpty { "The request body" }
         if (node == null || !node.isObject) fail("$name must be a JSON object.")
-        node.fieldNames().asSequence().firstOrNull { it !in allowed }?.let {
+        node.propertyNames().firstOrNull { it !in allowed }?.let {
             fail("Unknown field \"${if (path.isEmpty()) it else "$path.$it"}\".")
         }
         return node
@@ -116,7 +117,7 @@ class ReserveRequestParser(
         get(field) ?: fail("$path is required.")
 
     private fun string(node: JsonNode, path: String): String =
-        if (node.isTextual) node.textValue() else fail("$path must be a string.")
+        if (node.isString) node.stringValue() else fail("$path must be a string.")
 
     private fun integer(node: JsonNode, path: String): Long =
         if (node.isIntegralNumber && node.canConvertToLong()) node.longValue() else fail("$path must be an integer.")

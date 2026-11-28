@@ -1,6 +1,6 @@
 package me.knighthat.transcode.support
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import me.knighthat.transcode.job.JobStatus
 import org.junit.jupiter.api.Assertions.assertEquals
 import java.nio.file.Files
@@ -33,7 +33,7 @@ abstract class PipelineTest : IntegrationTest() {
         var last = status(id)
         waitUntil("job $id ends", java.time.Duration.ofSeconds(150)) {
             last = status(id)
-            last["status"].asText() in setOf(JobStatus.FINISHED.name, JobStatus.FAILED.name)
+            last["status"].asString() in setOf(JobStatus.FINISHED.name, JobStatus.FAILED.name)
         }
         return last
     }
@@ -41,8 +41,8 @@ abstract class PipelineTest : IntegrationTest() {
     /** Waits for success and downloads the result. */
     protected fun finish(id: UUID): FinishedJob {
         val body = awaitEnd(id)
-        assertEquals("FINISHED", body["status"].asText()) { "$body\n${errorLog(id)}" }
-        val download = get(body["download_url"].asText())
+        assertEquals("FINISHED", body["status"].asString()) { "$body\n${errorLog(id)}" }
+        val download = get(body["download_url"].asString())
         assertEquals(200, download.statusCode())
         val file = Files.createTempFile(TestMedia.directory, "download-", ".bin")
         Files.write(file, download.body())
@@ -51,8 +51,8 @@ abstract class PipelineTest : IntegrationTest() {
 
     protected fun failureCode(id: UUID): String {
         val body = awaitEnd(id)
-        assertEquals("FAILED", body["status"].asText()) { "$body" }
-        return body["error"]["code"].asText()
+        assertEquals("FAILED", body["status"].asString()) { "$body" }
+        return body["error"]["code"].asString()
     }
 
     protected fun errorLog(id: UUID): String? =
@@ -74,7 +74,7 @@ abstract class PipelineTest : IntegrationTest() {
     )
 
     protected fun streams(file: Path): List<String> =
-        inspect(file)["streams"].map { "${it["codec_type"].asText()}/${it.path("codec_name").asText("?")}" }
+        inspect(file)["streams"].values().map { "${it["codec_type"].asString()}/${it.path("codec_name").asString("?")}" }
 
     /** Presentation timestamps in seconds of the shown video frames, relative to the first one. */
     protected fun frameTimes(file: Path): List<Double> {

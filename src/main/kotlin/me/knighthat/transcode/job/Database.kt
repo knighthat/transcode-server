@@ -14,7 +14,6 @@ class Database(val jdbc: JdbcClient, transactionManager: PlatformTransactionMana
     private val transaction = TransactionTemplate(transactionManager)
 
     fun <T> write(block: (JdbcClient) -> T): T = writeLock.withLock {
-        @Suppress("UNCHECKED_CAST")
-        (transaction.execute { block(jdbc) } as T)
+        transaction.execute { block(jdbc) }
     }
 }

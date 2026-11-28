@@ -89,7 +89,7 @@ class SegmentedPipelineTest : PipelineTest() {
     fun `mp4 output is tagged hvc1 and starts with its index`() {
         val job = finish(transcode(TestMedia.simple()))
 
-        assertEquals("hvc1", inspect(job.file)["streams"][0]["codec_tag_string"].asText())
+        assertEquals("hvc1", inspect(job.file)["streams"][0]["codec_tag_string"].asString())
         val bytes = String(Files.readAllBytes(job.file), Charsets.ISO_8859_1)
         assertTrue(bytes.indexOf("moov") < bytes.indexOf("mdat"))
     }
@@ -102,7 +102,7 @@ class SegmentedPipelineTest : PipelineTest() {
         val reservation = reserveFile(content)
         val id = reservation.id
         val url = reservation.uploadUrl
-        fun state() = status(id)["status"].asText()
+        fun state() = status(id)["status"].asString()
         assertEquals("RESERVED", state())
 
         // Upload in several chunks, with the connection dropping in the middle of the second.
@@ -127,7 +127,7 @@ class SegmentedPipelineTest : PipelineTest() {
         }
         val done = patch(url, offset.toLong(), content.copyOfRange(offset, content.size))
         assertEquals(200, done.statusCode())
-        assertEquals("VERIFYING", done.json()["status"].asText().replace("QUEUED", "VERIFYING"))
+        assertEquals("VERIFYING", done.json()["status"].asString().replace("QUEUED", "VERIFYING"))
         waitUntil("verified") { state() == "QUEUED" }
         assertEquals(0, status(id)["queue_position"].asInt())
 
@@ -183,7 +183,7 @@ class SegmentedPipelineTest : PipelineTest() {
 
         val job = finish(transcode(source, "mkv"))
 
-        assertEquals("yuv420p10le", inspect(job.file)["streams"][0]["pix_fmt"].asText())
+        assertEquals("yuv420p10le", inspect(job.file)["streams"][0]["pix_fmt"].asString())
         assertSameTiming(source, job.file)
     }
 
@@ -249,7 +249,7 @@ class SegmentedPipelineTest : PipelineTest() {
     }
 
     private fun startTime(file: Path, type: String) =
-        inspect(file)["streams"].first { it["codec_type"].asText() == type }["start_time"].asDouble()
+        inspect(file)["streams"].first { it["codec_type"].asString() == type }["start_time"].asDouble()
 
     @Test
     fun `the offset between audio and video is preserved`() {
@@ -286,9 +286,9 @@ class SegmentedPipelineTest : PipelineTest() {
             listOf("video/hevc", "audio/aac", "subtitle/subrip", "attachment/ttf", "video/png"), streams(job.file),
         )
         assertEquals(2, info["chapters"].size())
-        assertEquals("A = B; #1", info["format"]["tags"]["title"].asText())
-        assertEquals("Commentary", info["streams"][1]["tags"]["title"].asText())
-        assertEquals("ger", info["streams"][2]["tags"]["language"].asText())
+        assertEquals("A = B; #1", info["format"]["tags"]["title"].asString())
+        assertEquals("Commentary", info["streams"][1]["tags"]["title"].asString())
+        assertEquals("ger", info["streams"][2]["tags"]["language"].asString())
     }
 
     @Test
@@ -382,7 +382,7 @@ class SegmentedPipelineTest : PipelineTest() {
     fun `an output that does not match the source fails verification`() {
         FfmpegControl.hold(Stage.MERGE)
         val id = transcode(TestMedia.simple())
-        waitUntil("merging") { status(id)["status"].asText() == JobStatus.MERGING.name }
+        waitUntil("merging") { status(id)["status"].asString() == JobStatus.MERGING.name }
         // Leave one segment out of the merge: the result then has too few frames.
         val first = segments.list(id).first().outputName
         val list = storage.workDirectory(id).resolve("list.ffconcat")
@@ -400,8 +400,8 @@ class SegmentedPipelineTest : PipelineTest() {
         val first = transcode(TestMedia.simple())
         val second = transcode(TestMedia.simple())
 
-        waitUntil("the first job transcodes") { status(first)["status"].asText() == "TRANSCODING" }
-        waitUntil("the second job is queued") { status(second)["status"].asText() == "QUEUED" }
+        waitUntil("the first job transcodes") { status(first)["status"].asString() == "TRANSCODING" }
+        waitUntil("the second job is queued") { status(second)["status"].asString() == "QUEUED" }
         assertEquals(1, status(second)["queue_position"].asInt())
         assertTrue(status(second)["eta_seconds"].asLong() >= status(first)["eta_seconds"].asLong())
         FfmpegControl.release(Stage.ENCODE)

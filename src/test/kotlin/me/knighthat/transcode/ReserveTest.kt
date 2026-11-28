@@ -32,13 +32,13 @@ class ReserveTest : IntegrationTest() {
 
         assertEquals(201, response.statusCode())
         val body = response.json()
-        val id = UUID.fromString(body["id"].asText())
+        val id = UUID.fromString(body["id"].asString())
         assertEquals(4, id.version())
-        assertEquals("RESERVED", body["status"].asText())
-        assertEquals("2026-01-02T00:00:00Z", body["expires"].asText())
+        assertEquals("RESERVED", body["status"].asString())
+        assertEquals("2026-01-02T00:00:00Z", body["expires"].asString())
         assertEquals("http://localhost:$port/v1/transcodes/$id", response.header("Location"))
 
-        val upload = URI.create(body["upload_url"].asText())
+        val upload = URI.create(body["upload_url"].asString())
         assertEquals("/v1/uploads/$id", upload.path)
         val query = upload.query.split('&').associate { it.substringBefore('=') to it.substringAfter('=') }
         val expires = Instant.parse("2026-01-02T00:00:00Z")
@@ -62,7 +62,7 @@ class ReserveTest : IntegrationTest() {
         )
 
         assertEquals(201, response.statusCode())
-        val job = jobs.find(UUID.fromString(response.json()["id"].asText()))!!
+        val job = jobs.find(UUID.fromString(response.json()["id"].asString()))!!
         assertEquals(3600, job.retentionSeconds)
         assertEquals("ab".repeat(32), job.sha256)
         assertTrue(job.output.copiesVideo)
@@ -119,7 +119,7 @@ class ReserveTest : IntegrationTest() {
                 val response = reserve(body)
                 assertEquals(400, response.statusCode())
                 assertEquals("application/problem+json", response.header("Content-Type"))
-                val detail = response.json()["detail"].asText()
+                val detail = response.json()["detail"].asString()
                 assertTrue(expected in detail) { "Expected \"$expected\" in \"$detail\"" }
                 assertEquals(0, db.jdbc.sql("SELECT COUNT(*) FROM jobs").query(Int::class.java).single())
             }
@@ -147,7 +147,7 @@ class ReserveTest : IntegrationTest() {
 
         assertEquals(503, response.statusCode())
         assertEquals("60", response.header("Retry-After"))
-        assertTrue("queue is full" in response.json()["detail"].asText())
+        assertTrue("queue is full" in response.json()["detail"].asString())
     }
 
     @Test
@@ -179,7 +179,7 @@ class ReserveTest : IntegrationTest() {
         val response = reserve(reservationBody(size = 1000))
 
         assertEquals(503, response.statusCode())
-        assertTrue("disk space" in response.json()["detail"].asText())
+        assertTrue("disk space" in response.json()["detail"].asString())
         disk.usable.set(6_000)
         assertEquals(201, reserve(reservationBody(size = 1000)).statusCode())
     }

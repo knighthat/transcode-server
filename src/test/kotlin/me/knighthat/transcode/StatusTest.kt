@@ -1,6 +1,6 @@
 package me.knighthat.transcode
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import me.knighthat.transcode.job.JobRepository
 import me.knighthat.transcode.job.JobStatus
 import me.knighthat.transcode.security.Purpose
@@ -59,10 +59,10 @@ class StatusTest : IntegrationTest() {
                 "id", "status", "queue_position", "progress", "eta_seconds", "segments", "expires",
                 "download_url", "error",
             ),
-            body.fieldNames().asSequence().toList(),
+            body.propertyNames().toList(),
         )
-        assertEquals("RESERVED", body["status"].asText())
-        assertEquals(reservation.json["expires"].asText(), body["expires"].asText())
+        assertEquals("RESERVED", body["status"].asString())
+        assertEquals(reservation.json["expires"].asString(), body["expires"].asString())
         listOf("queue_position", "progress", "eta_seconds", "segments", "download_url", "error")
             .forEach { assertTrue(body.isNullField(it)) { it } }
     }
@@ -78,13 +78,13 @@ class StatusTest : IntegrationTest() {
 
         val body = status(id)
 
-        assertEquals(state.name, body["status"].asText())
+        assertEquals(state.name, body["status"].asString())
         val expected = when (state) {
             JobStatus.RESERVED, JobStatus.UPLOADING, JobStatus.EXPIRED -> "2026-01-02T00:00:00Z"
             JobStatus.FINISHED -> finished.toString()
             else -> null
         }
-        assertEquals(expected, body["expires"].takeUnless { it.isNull }?.asText())
+        assertEquals(expected, body["expires"].takeUnless { it.isNull }?.asString())
         assertEquals(state == JobStatus.FINISHED, !body["download_url"].isNull)
         assertEquals(state == JobStatus.FAILED, !body["error"].isNull)
         assertEquals(state in JobStatus.PENDING_WORK, !body["queue_position"].isNull)
@@ -99,7 +99,7 @@ class StatusTest : IntegrationTest() {
         val body = status(id)
 
         assertEquals(
-            signedUrls.url("http://localhost:$port", id, deadline, Purpose.DOWNLOAD), body["download_url"].asText(),
+            signedUrls.url("http://localhost:$port", id, deadline, Purpose.DOWNLOAD), body["download_url"].asString(),
         )
         assertEquals(1.0, body["progress"].asDouble())
     }
@@ -132,8 +132,8 @@ class StatusTest : IntegrationTest() {
         waitUntil("verification fails") { jobs.find(reservation.id)!!.status == JobStatus.FAILED }
 
         val body = status(reservation.id)
-        assertEquals("HASH_MISMATCH", body["error"]["code"].asText())
-        assertTrue("SHA-256" in body["error"]["message"].asText())
+        assertEquals("HASH_MISMATCH", body["error"]["code"].asString())
+        assertTrue("SHA-256" in body["error"]["message"].asString())
         assertTrue(body.isNullField("expires"))
         assertFalse(Files.exists(storage.upload(reservation.id)))
         assertEquals(0, jobs.find(reservation.id)!!.reservedBytes)
@@ -148,7 +148,7 @@ class StatusTest : IntegrationTest() {
 
         verification.verify(id)
 
-        assertEquals("SIZE_MISMATCH", status(id)["error"]["code"].asText())
+        assertEquals("SIZE_MISMATCH", status(id)["error"]["code"].asString())
         assertFalse(Files.exists(storage.upload(id)))
     }
 
@@ -195,14 +195,14 @@ class StatusTest : IntegrationTest() {
 
         val body = status(reservation.id)
 
-        assertEquals("EXPIRED", body["status"].asText())
-        assertTrue(Instant.parse(body["expires"].asText()) <= clock.instant())
+        assertEquals("EXPIRED", body["status"].asString())
+        assertTrue(Instant.parse(body["expires"].asString()) <= clock.instant())
         assertFalse(Files.exists(storage.partialUpload(reservation.id)))
         assertEquals(0, jobs.find(reservation.id)!!.reservedBytes)
         assertEquals(410, head(reservation.uploadUrl).statusCode())
 
         clock.advance(Duration.ofSeconds(3_599))
-        assertEquals("EXPIRED", status(reservation.id)["status"].asText())
+        assertEquals("EXPIRED", status(reservation.id)["status"].asString())
         clock.advance(Duration.ofSeconds(1))
         assertEquals(404, statusCode(reservation.id))
         assertNull(jobs.find(reservation.id))

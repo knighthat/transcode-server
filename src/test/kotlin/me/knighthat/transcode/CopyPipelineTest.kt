@@ -1,6 +1,6 @@
 package me.knighthat.transcode
 
-import com.fasterxml.jackson.databind.JsonNode
+import tools.jackson.databind.JsonNode
 import me.knighthat.transcode.security.Purpose
 import me.knighthat.transcode.security.SignedUrls
 import me.knighthat.transcode.support.Fixtures
@@ -21,10 +21,10 @@ class CopyPipelineTest : PipelineTest() {
     private lateinit var signedUrls: SignedUrls
 
     private fun JsonNode.tag(name: String): String? =
-        path("tags").properties().firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.asText()
+        path("tags").properties().firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.asString()
 
     private fun stream(file: Path, type: String): JsonNode =
-        inspect(file)["streams"].first { it["codec_type"].asText() == type }
+        inspect(file)["streams"].first { it["codec_type"].asString() == type }
 
     @Test
     fun `a remux finishes, keeps every frame and leaves only the output behind`() {
@@ -34,7 +34,7 @@ class CopyPipelineTest : PipelineTest() {
 
         assertEquals(listOf("video/h264", "audio/aac"), streams(job.file))
         assertEquals(frameTimes(source), frameTimes(job.file))
-        assertEquals("2026-01-02T00:00:00Z", job.status["expires"].asText())
+        assertEquals("2026-01-02T00:00:00Z", job.status["expires"].asString())
         assertEquals(1.0, job.status["progress"].asDouble())
         assertTrue(job.status["segments"].isNull)
         assertTrue(job.status["queue_position"].isNull)
@@ -46,7 +46,7 @@ class CopyPipelineTest : PipelineTest() {
     @Test
     fun `downloads support ranges, validators and the right headers`() {
         val job = finish(submit(TestMedia.simple()))
-        val url = job.status["download_url"].asText()
+        val url = job.status["download_url"].asString()
         val content = Files.readAllBytes(job.file)
         val size = content.size
 
@@ -84,7 +84,7 @@ class CopyPipelineTest : PipelineTest() {
     @Test
     fun `a download needs a valid signature and ends at its deadline`() {
         val job = finish(submit(TestMedia.simple()))
-        val url = job.status["download_url"].asText()
+        val url = job.status["download_url"].asString()
 
         assertEquals(403, get(url.dropLast(1)).statusCode())
         assertEquals(403, get(url.substringBefore('?')).statusCode())
@@ -165,7 +165,7 @@ class CopyPipelineTest : PipelineTest() {
         assertEquals(
             listOf("video/h264", "audio/aac", "subtitle/subrip", "attachment/ttf", "video/png"), streams(job.file),
         )
-        assertEquals(listOf("One", "Two"), info["chapters"].map { it.tag("title") })
+        assertEquals(listOf("One", "Two"), info["chapters"].values().map { it.tag("title") })
         assertEquals("A = B; #1", info["format"].tag("title"))
         assertEquals("custom value", info["format"].tag("CUSTOMTAG"))
         assertEquals("ger", stream(job.file, "subtitle").tag("language"))
@@ -181,7 +181,7 @@ class CopyPipelineTest : PipelineTest() {
         val info = inspect(job.file)
         val media = streams(job.file).filterNot { it.startsWith("data/") }
         assertEquals(listOf("video/h264", "audio/aac", "subtitle/mov_text"), media)
-        assertEquals(listOf("One", "Two"), info["chapters"].map { it.tag("title") })
+        assertEquals(listOf("One", "Two"), info["chapters"].values().map { it.tag("title") })
         assertEquals("A = B; #1", info["format"].tag("title"))
         assertEquals("custom value", info["format"].tag("CUSTOMTAG"))
         val subtitle = stream(job.file, "subtitle")
@@ -207,7 +207,7 @@ class CopyPipelineTest : PipelineTest() {
 
         val job = finish(submit(source, "mp4", otherStreams = "keep"))
 
-        val cover = inspect(job.file)["streams"].single { it["codec_name"].asText() == "png" }
+        val cover = inspect(job.file)["streams"].single { it["codec_name"].asString() == "png" }
         assertEquals(1, cover["disposition"]["attached_pic"].asInt())
     }
 
@@ -226,7 +226,7 @@ class CopyPipelineTest : PipelineTest() {
         val id = submit(source, "mp4", otherStreams = "keep")
 
         assertEquals("KEEP_STREAMS_UNSUPPORTED", failureCode(id))
-        assertTrue("CUSTOMTAG" in status(id)["error"]["message"].asText())
+        assertTrue("CUSTOMTAG" in status(id)["error"]["message"].asString())
     }
 
     @Test
@@ -323,7 +323,7 @@ class CopyPipelineTest : PipelineTest() {
 
         val job = finish(submit(hevc))
 
-        assertEquals("hvc1", stream(job.file, "video")["codec_tag_string"].asText())
+        assertEquals("hvc1", stream(job.file, "video")["codec_tag_string"].asString())
     }
 
     @Test

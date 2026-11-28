@@ -1,9 +1,9 @@
 package me.knighthat.transcode.media
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import me.knighthat.transcode.config.TranscodeProperties
 import org.springframework.stereotype.Component
+import tools.jackson.databind.JsonNode
+import tools.jackson.databind.ObjectMapper
 import java.math.BigDecimal
 import java.nio.file.Path
 import java.time.Duration
@@ -101,13 +101,13 @@ class Ffprobe(
     private fun parse(root: JsonNode): MediaInfo {
         val format = root.path("format")
         return MediaInfo(
-            startMicros = micros(format.path("start_time").asText(null)) ?: 0,
-            durationMicros = micros(format.path("duration").asText(null)),
-            streams = root.path("streams").map(::stream),
-            chapters = root.path("chapters").map {
+            startMicros = micros(format.path("start_time").textOrNull()) ?: 0,
+            durationMicros = micros(format.path("duration").textOrNull()),
+            streams = root.path("streams").values().map(::stream),
+            chapters = root.path("chapters").values().map {
                 Chapter(
-                    micros(it.path("start_time").asText(null)) ?: 0,
-                    micros(it.path("end_time").asText(null)) ?: 0,
+                    micros(it.path("start_time").textOrNull()) ?: 0,
+                    micros(it.path("end_time").textOrNull()) ?: 0,
                     tags(it.path("tags")),
                 )
             },
@@ -116,22 +116,25 @@ class Ffprobe(
     }
 
     private fun stream(node: JsonNode) = StreamInfo(
-        index = node.path("index").asInt(),
-        type = node.path("codec_type").asText("unknown"),
-        codec = node.path("codec_name").asText("unknown"),
-        codecTag = node.path("codec_tag_string").asText(""),
-        pixelFormat = node.path("pix_fmt").asText(null),
+        index = node.path("index").asInt(0),
+        type = node.path("codec_type").asString("unknown"),
+        codec = node.path("codec_name").asString("unknown"),
+        codecTag = node.path("codec_tag_string").asString(""),
+        pixelFormat = node.path("pix_fmt").textOrNull(),
         width = node.path("width").asInt(0).takeIf { it > 0 },
         height = node.path("height").asInt(0).takeIf { it > 0 },
-        averageFrameRate = Rational.parse(node.path("avg_frame_rate").asText(null)),
-        frameCount = node.path("nb_frames").asText(null)?.toLongOrNull(),
-        timeBase = Rational.parse(node.path("time_base").asText(null)),
-        dispositions = node.path("disposition").properties().filter { it.value.asInt() != 0 }.map { it.key }.toSet(),
+        averageFrameRate = Rational.parse(node.path("avg_frame_rate").textOrNull()),
+        frameCount = node.path("nb_frames").textOrNull()?.toLongOrNull(),
+        timeBase = Rational.parse(node.path("time_base").textOrNull()),
+        dispositions = node.path("disposition").properties().filter { it.value.asInt(0) != 0 }.map { it.key }.toSet(),
         tags = tags(node.path("tags")),
-        rotation = node.path("side_data_list").firstOrNull { it.has("rotation") }?.path("rotation")?.asInt(),
+        rotation = node.path("side_data_list").values().firstOrNull { it.has("rotation") }?.path("rotation")?.asInt(0),
     )
 
-    private fun tags(node: JsonNode): Map<String, String> = node.properties().associate { it.key to it.value.asText() }
+    private fun tags(node: JsonNode): Map<String, String> =
+        node.properties().associate { it.key to it.value.asString("") }
+
+    private fun JsonNode.textOrNull(): String? = asStringOpt().orElse(null)
 
     private fun micros(seconds: String?): Long? =
         seconds?.let { runCatching { BigDecimal(it).movePointRight(6).toLong() }.getOrNull() }

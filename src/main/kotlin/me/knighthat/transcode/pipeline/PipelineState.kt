@@ -2,13 +2,12 @@ package me.knighthat.transcode.pipeline
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect
 import com.fasterxml.jackson.annotation.PropertyAccessor
-import com.fasterxml.jackson.databind.json.JsonMapper
-import com.fasterxml.jackson.module.paramnames.ParameterNamesModule
 import me.knighthat.transcode.job.JobRepository
 import me.knighthat.transcode.media.Expectation
 import me.knighthat.transcode.media.Plan
 import me.knighthat.transcode.media.Rational
 import org.springframework.stereotype.Component
+import tools.jackson.databind.json.JsonMapper
 import java.util.UUID
 
 /**
@@ -37,10 +36,11 @@ class PipelineStateStore(private val jobs: JobRepository) {
     companion object {
         /** Fields only, so that computed properties are neither stored nor expected. */
         val MAPPER: JsonMapper = JsonMapper.builder()
-            .addModule(ParameterNamesModule())
-            .visibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.NONE)
-            .visibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY)
-            .visibility(PropertyAccessor.CREATOR, JsonAutoDetect.Visibility.ANY)
+            .changeDefaultVisibility {
+                it.withVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.NONE)
+                    .withVisibility(PropertyAccessor.FIELD, JsonAutoDetect.Visibility.ANY)
+                    .withVisibility(PropertyAccessor.CREATOR, JsonAutoDetect.Visibility.ANY)
+            }
             .build()
     }
 }

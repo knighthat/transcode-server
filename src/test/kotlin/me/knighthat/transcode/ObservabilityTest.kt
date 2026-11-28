@@ -25,7 +25,7 @@ class ObservabilityTest : PipelineTest() {
         val response = get("/actuator/health")
 
         assertEquals(200, response.statusCode())
-        assertEquals("UP", response.json()["status"].asText())
+        assertEquals("UP", response.json()["status"].asString())
     }
 
     @Test
