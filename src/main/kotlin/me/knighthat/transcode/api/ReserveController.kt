@@ -1,5 +1,6 @@
 package me.knighthat.transcode.api
 
+import com.fasterxml.jackson.annotation.JsonProperty
 import jakarta.servlet.http.HttpServletRequest
 import me.knighthat.transcode.job.JobStatus
 import me.knighthat.transcode.job.ReservationService
@@ -15,7 +16,12 @@ import java.net.URI
 import java.time.Instant
 import java.util.UUID
 
-data class ReserveResponse(val id: UUID, val status: JobStatus, val upload_url: String, val expires: Instant)
+data class ReserveResponse(
+    val id: UUID,
+    val status: JobStatus,
+    @get:JsonProperty("upload_url") val uploadUrl: String,
+    val expires: Instant,
+)
 
 @RestController
 class ReserveController(
@@ -36,7 +42,7 @@ class ReserveController(
             ReserveResponse(
                 id = job.id,
                 status = job.status,
-                upload_url = signedUrls.url(base, job.id, job.uploadExpiresAt, Purpose.UPLOAD),
+                uploadUrl = signedUrls.url(base, job.id, job.uploadExpiresAt, Purpose.UPLOAD),
                 expires = job.uploadExpiresAt,
             ),
         )

@@ -23,6 +23,7 @@ CREATE TABLE jobs (
     error_message       TEXT,
     error_log           TEXT,
     estimated_frames    INTEGER,
+    estimated_duration  REAL,
     width               INTEGER,
     height              INTEGER,
     progress            REAL,

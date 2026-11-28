@@ -60,6 +60,7 @@ class ReservationService(
             errorCode = null,
             errorMessage = null,
             estimatedFrames = null,
+            estimatedDurationSeconds = null,
             width = null,
             height = null,
             progress = null,

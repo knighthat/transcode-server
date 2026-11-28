@@ -57,6 +57,45 @@ class JobRepository(private val db: Database) {
     fun reservedBytes(): Long =
         jdbc.sql("SELECT COALESCE(SUM(reserved_bytes), 0) FROM jobs").query(Long::class.java).single()
 
+    /** Jobs whose upload is complete and that are not done, in upload-completion order. */
+    fun pendingInOrder(): List<Job> =
+        jdbc.sql("SELECT * FROM jobs WHERE status IN (:statuses) ORDER BY upload_completed_at, rowid")
+            .param("statuses", JobStatus.PENDING_WORK.map { it.name })
+            .query { rs, _ -> map(rs) }
+            .list()
+
+    fun updateReceived(id: UUID, receivedBytes: Long) = db.write {
+        // The first byte moves a reservation to UPLOADING.
+        it.sql(
+            """
+            UPDATE jobs SET received_bytes = :received,
+                            status = CASE WHEN status = 'RESERVED' AND :received > 0 THEN 'UPLOADING' ELSE status END
+            WHERE id = :id AND status IN ('RESERVED', 'UPLOADING')
+            """,
+        ).param("received", receivedBytes).param("id", id.toString()).update()
+    }
+
+    fun markUploaded(id: UUID, size: Long, completedAt: Instant) = db.write {
+        it.sql(
+            """
+            UPDATE jobs SET status = 'VERIFYING', received_bytes = :size, upload_completed_at = :completedAt
+            WHERE id = :id AND status IN ('RESERVED', 'UPLOADING')
+            """,
+        ).param("size", size).param("completedAt", completedAt.toEpochMilli()).param("id", id.toString()).update()
+    }
+
+    fun updateEstimate(id: UUID, frames: Long?, durationSeconds: Double?, width: Int?, height: Int?) = db.write {
+        it.sql(
+            """
+            UPDATE jobs SET estimated_frames = :frames, estimated_duration = :duration, width = :width,
+                            height = :height
+            WHERE id = :id
+            """,
+        )
+            .param("frames", frames).param("duration", durationSeconds).param("width", width)
+            .param("height", height).param("id", id.toString()).update()
+    }
+
     private fun map(rs: ResultSet): Job = Job(
         id = UUID.fromString(rs.getString("id")),
         status = JobStatus.valueOf(rs.getString("status")),
@@ -81,6 +120,7 @@ class JobRepository(private val db: Database) {
         errorCode = rs.getString("error_code")?.let(ErrorCode::valueOf),
         errorMessage = rs.getString("error_message"),
         estimatedFrames = rs.nullableLong("estimated_frames"),
+        estimatedDurationSeconds = rs.getDouble("estimated_duration").takeUnless { rs.wasNull() },
         width = rs.nullableLong("width")?.toInt(),
         height = rs.nullableLong("height")?.toInt(),
         progress = rs.getDouble("progress").takeUnless { rs.wasNull() },

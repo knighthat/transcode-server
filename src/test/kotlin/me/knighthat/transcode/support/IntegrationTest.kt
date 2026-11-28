@@ -26,6 +26,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
@@ -131,6 +132,55 @@ abstract class IntegrationTest {
     ): String = """{"file":{"size":$size,"sha256":"$sha256"},"output":{"container":"$container","video":$video,""" +
         """"audio":$audio,"other_streams":"$otherStreams"}""" +
         (retention?.let { ""","retention":$it""" } ?: "") + "}"
+
+    class Reservation(val id: UUID, val uploadUrl: String, val json: JsonNode)
+
+    protected fun reserveFile(
+        content: ByteArray,
+        container: String = "mp4",
+        video: String = """{"codec":"libx265","preset":"fast","crf":28}""",
+        audio: String = """{"codec":"aac"}""",
+        otherStreams: String = "drop",
+        retention: Long? = null,
+        sha256: String = sha256(content),
+        size: Long = content.size.toLong(),
+    ): Reservation {
+        val response = postJson(
+            "/v1/transcodes",
+            reservationBody(size, sha256, container, video, audio, otherStreams, retention),
+        )
+        check(response.statusCode() == 201) { String(response.body()) }
+        val json = response.json()
+        return Reservation(UUID.fromString(json["id"].asText()), json["upload_url"].asText(), json)
+    }
+
+    protected fun head(path: String) =
+        send(HttpRequest.newBuilder(url(path)).method("HEAD", HttpRequest.BodyPublishers.noBody()))
+
+    protected fun patch(
+        path: String,
+        offset: Long?,
+        bytes: ByteArray,
+        contentType: String = "application/offset+octet-stream",
+        chunked: Boolean = false,
+    ): HttpResponse<ByteArray> {
+        val body = if (chunked) {
+            HttpRequest.BodyPublishers.ofInputStream { bytes.inputStream() }
+        } else {
+            HttpRequest.BodyPublishers.ofByteArray(bytes)
+        }
+        val request = HttpRequest.newBuilder(url(path)).header("Content-Type", contentType).method("PATCH", body)
+        offset?.let { request.header("Upload-Offset", it.toString()) }
+        return send(request)
+    }
+
+    protected fun waitUntil(what: String, timeout: Duration = Duration.ofSeconds(60), condition: () -> Boolean) {
+        val deadline = System.nanoTime() + timeout.toNanos()
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "Timed out waiting until $what" }
+            Thread.sleep(50)
+        }
+    }
 
     companion object {
         const val SECRET = "test-signing-secret-0123456789-abcdef"

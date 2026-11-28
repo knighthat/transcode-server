@@ -1,0 +1,51 @@
+package me.knighthat.transcode.job
+
+import me.knighthat.transcode.config.TranscodeProperties
+import org.springframework.stereotype.Service
+
+data class QueueView(val position: Int?, val etaSeconds: Long?) {
+    companion object {
+        val NONE = QueueView(null, null)
+    }
+}
+
+@Service
+class QueueService(
+    private val jobs: JobRepository,
+    private val throughput: ThroughputRepository,
+    private val properties: TranscodeProperties,
+) {
+    fun view(job: Job): QueueView {
+        if (job.status !in JobStatus.PENDING_WORK) return QueueView.NONE
+        val ahead = jobsAhead(jobs.pendingInOrder(), job.id) ?: return QueueView.NONE
+        return QueueView(ahead.size, Eta.total((ahead + job).map(::remainingSeconds)))
+    }
+
+    private fun remainingSeconds(job: Job): Double? {
+        val preset = job.output.preset ?: return null
+        val width = job.width ?: return null
+        val height = job.height ?: return null
+        val frames = job.estimatedFrames ?: return null
+        val fps = throughput.fps(job.output.videoCodec, preset, Eta.resolutionBucket(width, height))
+        val parallel = Eta.expectedParallelism(
+            job.estimatedDurationSeconds, properties.segmentSeconds, properties.concurrentSegments,
+        )
+        return Eta.encodeSeconds(frames, fps, parallel)
+    }
+
+    companion object {
+        /**
+         * The unfinished jobs ahead of [id] in [pending], which is in upload-completion order. The active job
+         * is ahead of every waiting job, even of one whose upload completed earlier and is still verifying,
+         * and nothing is ahead of the active job. `null` if [id] is not pending.
+         */
+        fun jobsAhead(pending: List<Job>, id: java.util.UUID): List<Job>? {
+            val index = pending.indexOfFirst { it.id == id }
+            if (index < 0) return null
+            if (pending[index].status in JobStatus.PROCESSING) return emptyList()
+            val active = pending.filter { it.status in JobStatus.PROCESSING }
+            val earlier = pending.take(index).filter { it.status !in JobStatus.PROCESSING }
+            return active + earlier
+        }
+    }
+}

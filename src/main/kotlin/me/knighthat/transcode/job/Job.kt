@@ -64,6 +64,7 @@ data class Job(
     val errorMessage: String?,
     /** Quick probe results, used only for ETA estimates. */
     val estimatedFrames: Long?,
+    val estimatedDurationSeconds: Double?,
     val width: Int?,
     val height: Int?,
     /** Live progress of a single-process (remux) job, 0..1. */
