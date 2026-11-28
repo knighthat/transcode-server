@@ -1,0 +1,150 @@
+package me.knighthat.transcode.support
+
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
+import me.knighthat.transcode.job.Database
+import me.knighthat.transcode.storage.DiskSpace
+import me.knighthat.transcode.storage.Storage
+import org.junit.jupiter.api.BeforeEach
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Import
+import org.springframework.context.annotation.Primary
+import org.springframework.test.context.DynamicPropertyRegistry
+import org.springframework.test.context.DynamicPropertySource
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+
+class MutableClock(start: Instant = START) : Clock() {
+    private val now = AtomicReference(start)
+
+    override fun instant(): Instant = now.get()
+
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+
+    override fun withZone(zone: ZoneId): Clock = this
+
+    fun advance(duration: Duration) {
+        now.updateAndGet { it.plus(duration) }
+    }
+
+    fun reset() = now.set(START)
+
+    companion object {
+        val START: Instant = Instant.parse("2026-01-01T00:00:00Z")
+    }
+}
+
+class FakeDiskSpace : DiskSpace {
+    val usable = AtomicLong(PLENTY)
+
+    override fun usableBytes(): Long = usable.get()
+
+    companion object {
+        const val PLENTY = 1L shl 50
+    }
+}
+
+@TestConfiguration
+class TestOverrides {
+    @Bean
+    @Primary
+    fun testClock() = MutableClock()
+
+    @Bean
+    @Primary
+    fun testDisk() = FakeDiskSpace()
+}
+
+/** A running server on a random port, a controllable clock and an empty database for every test. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(TestOverrides::class)
+abstract class IntegrationTest {
+    @LocalServerPort
+    protected var port = 0
+
+    @Autowired
+    protected lateinit var clock: MutableClock
+
+    @Autowired
+    protected lateinit var disk: FakeDiskSpace
+
+    @Autowired
+    protected lateinit var db: Database
+
+    @Autowired
+    protected lateinit var storage: Storage
+
+    @Autowired
+    protected lateinit var mapper: ObjectMapper
+
+    protected val http: HttpClient = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
+
+    @BeforeEach
+    fun resetState() {
+        clock.reset()
+        disk.usable.set(FakeDiskSpace.PLENTY)
+        db.write { it.sql("DELETE FROM jobs").update() }
+    }
+
+    protected fun url(path: String): URI =
+        URI.create(if (path.startsWith("http")) path else "http://localhost:$port$path")
+
+    protected fun send(request: HttpRequest.Builder): HttpResponse<ByteArray> =
+        http.send(request.timeout(Duration.ofSeconds(60)).build(), HttpResponse.BodyHandlers.ofByteArray())
+
+    protected fun get(path: String, vararg headers: Pair<String, String>): HttpResponse<ByteArray> =
+        send(HttpRequest.newBuilder(url(path)).GET().apply { headers.forEach { header(it.first, it.second) } })
+
+    protected fun postJson(path: String, body: String, contentType: String = "application/json") =
+        send(
+            HttpRequest.newBuilder(url(path)).header("Content-Type", contentType)
+                .POST(HttpRequest.BodyPublishers.ofString(body)),
+        )
+
+    protected fun HttpResponse<ByteArray>.json(): JsonNode = mapper.readTree(body())
+
+    protected fun HttpResponse<ByteArray>.header(name: String): String? = headers().firstValue(name).orElse(null)
+
+    protected fun reservationBody(
+        size: Long = 1000,
+        sha256: String = "a".repeat(64),
+        container: String = "mp4",
+        video: String = """{"codec":"libx265","preset":"fast","crf":28}""",
+        audio: String = """{"codec":"aac"}""",
+        otherStreams: String = "drop",
+        retention: Long? = null,
+    ): String = """{"file":{"size":$size,"sha256":"$sha256"},"output":{"container":"$container","video":$video,""" +
+        """"audio":$audio,"other_streams":"$otherStreams"}""" +
+        (retention?.let { ""","retention":$it""" } ?: "") + "}"
+
+    companion object {
+        const val SECRET = "test-signing-secret-0123456789-abcdef"
+        val STORAGE: Path = Files.createTempDirectory("transcode-test")
+
+        @JvmStatic
+        @DynamicPropertySource
+        fun properties(registry: DynamicPropertyRegistry) {
+            registry.add("transcode.signing-secret") { SECRET }
+            registry.add("transcode.storage-dir") { STORAGE.toString() }
+            registry.add("transcode.segment-seconds") { 2 }
+            registry.add("transcode.max-queue-size") { 3 }
+            registry.add("transcode.concurrent-segments") { 2 }
+            registry.add("transcode.threads-per-segment") { 2 }
+        }
+    }
+}

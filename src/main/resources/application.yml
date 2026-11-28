@@ -1,0 +1,57 @@
+spring:
+  application:
+    name: transcode-server
+  threads:
+    virtual:
+      enabled: true
+  mvc:
+    problemdetails:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+
+# Environment variables are documented in README.md. SIGNING_SECRET and STORAGE_DIR have no default.
+transcode:
+  max-queue-size: ${MAX_QUEUE_SIZE:10}
+  upload-window-seconds: ${UPLOAD_WINDOW_SECONDS:86400}
+  default-retention-seconds: ${DEFAULT_RETENTION_SECONDS:86400}
+  retention-min-seconds: ${RETENTION_MIN_SECONDS:3600}
+  retention-max-seconds: ${RETENTION_MAX_SECONDS:604800}
+  segment-seconds: ${SEGMENT_SECONDS:180}
+  concurrent-segments: ${CONCURRENT_SEGMENTS:4}
+  threads-per-segment: ${THREADS_PER_SEGMENT:4}
+  signing-secret: ${SIGNING_SECRET:}
+  storage-dir: ${STORAGE_DIR:}
+  sqlite-path: ${SQLITE_PATH:}
+  ffmpeg-path: ${FFMPEG_PATH:ffmpeg}
+  ffprobe-path: ${FFPROBE_PATH:ffprobe}
+  max-file-bytes: ${MAX_FILE_BYTES:68719476736}
+  disk-reserve-factor: ${DISK_RESERVE_FACTOR:3.0}
+  default-audio-bitrate-kbps: ${DEFAULT_AUDIO_BITRATE_KBPS:192}
+  expired-grace-seconds: ${EXPIRED_GRACE_SECONDS:3600}
+  segment-max-attempts: ${SEGMENT_MAX_ATTEMPTS:3}
+  stall-timeout-seconds: ${STALL_TIMEOUT_SECONDS:600}
+  sweep-interval-seconds: ${SWEEP_INTERVAL_SECONDS:60}
+  x265-crf-min: ${X265_CRF_MIN:18}
+  x265-crf-max: ${X265_CRF_MAX:35}
+  input-formats: ${INPUT_FORMATS:mov,matroska,mpegts}
+  ffmpeg-timeout-seconds: ${FFMPEG_TIMEOUT_SECONDS:86400}
+  ffprobe-timeout-seconds: ${FFPROBE_TIMEOUT_SECONDS:120}
+  verify-concurrency: ${VERIFY_CONCURRENCY:2}
+  timestamp-tolerance-ms: ${TIMESTAMP_TOLERANCE_MS:2}
+  duration-tolerance-ms: ${DURATION_TOLERANCE_MS:250}
