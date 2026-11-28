@@ -24,11 +24,12 @@ output. Audio sync error was at most 0.5 ms, including re-encoded AAC and Opus.
 
 ### Intermediate container for encoded segments: MP4
 
-Worst per-frame PTS error over the first-round sources (MP4 source segments timescale forced to 90 kHz):
+Worst per-frame PTS error over the first-round sources (MP4 encoded segments had their timescale forced to 90 kHz in
+that round):
 
 | encoded segment | into MP4 | into MKV | note |
 |---|---|---|---|
-| Matroska | 0.44 ms | 1.00 ms | rounds to 1 ms twice; 1.00 ms leaves no margin |
+| Matroska | 1.00 ms | 1.00 ms | rounds to 1 ms; 1.00 ms leaves no margin |
 | MPEG-TS | 0 ms | 0.50 ms | exact only because these sources use a 90 kHz clock; TS forces that clock and has a 33-bit wrap |
 | MP4 | 0 ms | 0.50 ms | keeps the source time base |
 | NUT | 0 ms | 0.50 ms | equally exact |
