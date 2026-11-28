@@ -68,6 +68,11 @@ data class TranscodeProperties(
     val isInputFormatListValid: Boolean
         get() = inputFormats.all { it.matches(Regex("[a-z0-9_]+")) }
 
+    /** ffmpeg reads `%` in an output file name as a numbering pattern. */
+    @get:AssertTrue(message = "STORAGE_DIR must not contain '%'")
+    val isStorageDirUsable: Boolean
+        get() = '%' !in storageDir
+
     // The secret must never reach logs through a generated toString().
     override fun toString(): String = "TranscodeProperties(storageDir=$storageDir)"
 

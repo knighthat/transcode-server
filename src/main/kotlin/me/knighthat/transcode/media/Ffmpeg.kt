@@ -27,6 +27,7 @@ class Ffmpeg(private val properties: TranscodeProperties, private val runner: Pr
             PipelineFailure(ErrorCode.ENCODE_FAILED, "ffmpeg could not process the file.", it)
         },
         cancellation: Cancellation? = null,
+        hardTimeout: Duration = Duration.ofSeconds(properties.ffmpegTimeoutSeconds),
         onProgress: (Progress) -> Unit = {},
     ) {
         var frame = 0L
@@ -36,7 +37,7 @@ class Ffmpeg(private val properties: TranscodeProperties, private val runner: Pr
                 properties.ffmpegPath, "-nostdin", "-hide_banner", "-v", "error", "-nostats", "-progress", "pipe:1",
                 "-y",
             ) + arguments,
-            hardTimeout = Duration.ofSeconds(properties.ffmpegTimeoutSeconds),
+            hardTimeout = hardTimeout,
             stallTimeout = Duration.ofSeconds(properties.stallTimeoutSeconds),
             cancellation = cancellation,
         ) { line ->

@@ -212,6 +212,37 @@ class CopyPipelineTest : PipelineTest() {
     }
 
     @Test
+    fun `mp4 cannot keep cover art and custom tags at once, and says so`() {
+        val cover = TestMedia.build(
+            "tagged-cover.png", "-f", "lavfi", "-i", "color=green:size=32x32:duration=1", "-frames:v", "1",
+        )
+        val source = TestMedia.build(
+            "covered-tagged.mkv", "-i", TestMedia.simple().toString(), "-map", "0", "-c", "copy",
+            "-metadata", "CUSTOMTAG=custom value", "-attach", cover.toString(),
+            "-metadata:s:2", "mimetype=image/png", "-metadata:s:2", "filename=cover.png",
+        )
+        assertTrue(inspect(source)["streams"].any { it["disposition"]["attached_pic"].asInt() == 1 })
+
+        val id = submit(source, "mp4", otherStreams = "keep")
+
+        assertEquals("KEEP_STREAMS_UNSUPPORTED", failureCode(id))
+        assertTrue("CUSTOMTAG" in status(id)["error"]["message"].asText())
+    }
+
+    @Test
+    fun `data tracks such as timecodes cannot be kept`() {
+        val source = TestMedia.build(
+            "timecode.mp4", "-i", TestMedia.simple().toString(), "-c", "copy", "-timecode", "01:00:00:00",
+        )
+        assertTrue(streams(source).any { it.startsWith("data/") })
+
+        listOf("mp4", "mkv").forEach {
+            assertEquals("KEEP_STREAMS_UNSUPPORTED", failureCode(submit(source, it, otherStreams = "keep"))) { it }
+        }
+        finish(submit(source))
+    }
+
+    @Test
     fun `bitmap subtitles are kept in matroska but cannot go into mp4`() {
         val source = Fixtures.withBitmapSubtitles()
 
@@ -259,7 +290,12 @@ class CopyPipelineTest : PipelineTest() {
             "#EXTM3U\n#EXTINF:4,\n${TestMedia.simple()}\n#EXT-X-ENDLIST\n",
         )
 
-        listOf(text, audioOnly, playlist).forEach {
+        // A script for the concat demuxer, which could otherwise name any local file.
+        val script = Files.writeString(
+            TestMedia.directory.resolve("script.mp4"), "ffconcat version 1.0\nfile '${TestMedia.simple()}'\n",
+        )
+
+        listOf(text, audioOnly, playlist, script).forEach {
             val id = submit(it)
             assertEquals("UNSUPPORTED_INPUT", failureCode(id)) { it.toString() }
             assertEquals(emptyList<Path>(), leftovers(id))

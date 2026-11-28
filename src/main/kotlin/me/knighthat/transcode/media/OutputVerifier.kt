@@ -17,9 +17,9 @@ class OutputVerifier(
 ) {
     fun verify(output: Path, plan: Plan, expected: Expectation, cancellation: Cancellation? = null) {
         val (info, scan) = try {
-            val info = ffprobe.probe(output)
+            val info = ffprobe.probe(output, OUTPUT_FORMATS)
             val video = info.mainVideo ?: mismatch("The output has no video stream.")
-            info to scanner.scan(output, info, video.index, cancellation = cancellation)
+            info to scanner.scan(output, info, video.index, OUTPUT_FORMATS, cancellation)
         } catch (e: ProbeException) {
             if (cancellation?.isCancelled == true) throw PipelineInterrupted()
             mismatch("The output cannot be read.", e.log)
@@ -115,4 +115,9 @@ class OutputVerifier(
         throw PipelineFailure(ErrorCode.MERGE_VERIFICATION_FAILED, message, log)
 
     private fun lost(message: String): Nothing = throw PipelineFailure(ErrorCode.KEEP_STREAMS_UNSUPPORTED, message)
+
+    private companion object {
+        /** The demuxers of the containers this service writes, whatever INPUT_FORMATS allows for uploads. */
+        val OUTPUT_FORMATS = listOf("mov", "matroska")
+    }
 }

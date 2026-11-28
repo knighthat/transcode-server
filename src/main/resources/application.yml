@@ -24,6 +24,12 @@ management:
     web:
       exposure:
         include: health,metrics
+  endpoint:
+    health:
+      show-details: always
+  health:
+    diskspace:
+      path: ${STORAGE_DIR:.}
 
 # Environment variables are documented in README.md. SIGNING_SECRET and STORAGE_DIR have no default.
 transcode:

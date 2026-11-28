@@ -3,6 +3,7 @@ package me.knighthat.transcode.upload
 import me.knighthat.transcode.api.ApiException
 import me.knighthat.transcode.job.Database
 import me.knighthat.transcode.job.Job
+import me.knighthat.transcode.job.JobLifecycle
 import me.knighthat.transcode.job.JobRepository
 import me.knighthat.transcode.job.JobStatus
 import me.knighthat.transcode.media.Ffprobe
@@ -31,6 +32,7 @@ data class UploadCompleted(val jobId: UUID)
 class UploadService(
     private val db: Database,
     private val jobs: JobRepository,
+    private val lifecycle: JobLifecycle,
     private val storage: Storage,
     private val signedUrls: SignedUrls,
     private val active: ActiveUploads,
@@ -46,7 +48,11 @@ class UploadService(
         if (deadline == null || signature == null || !signedUrls.isValid(id, deadline, Purpose.UPLOAD, signature)) {
             throw ApiException.forbidden("The upload URL signature is missing or invalid.")
         }
-        if (!clock.instant().isBefore(deadline)) throw expired(deadline)
+        if (!clock.instant().isBefore(deadline)) {
+            // Apply the expiry now, so the partial file does not wait for the sweeper.
+            lifecycle.current(id)
+            throw expired(deadline)
+        }
         val job = jobs.find(id) ?: throw ApiException.notFound("This upload no longer exists.")
         if (job.uploadExpiresAt != deadline) {
             throw ApiException.forbidden("The upload URL does not match this job.")
@@ -60,6 +66,8 @@ class UploadService(
      * in. Whatever arrived before a dropped connection is kept, so that the client can resume.
      */
     fun append(id: UUID, expires: Long?, signature: String?, offset: Long, length: Long, body: InputStream): Job {
+        // Checked once outside the transaction below, whose rollback would undo an expiry applied here.
+        authorize(id, expires, signature)
         // Under the write lock, so that expiry cannot slip in between the check and the registration.
         val job = db.write {
             val job = authorize(id, expires, signature)

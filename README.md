@@ -1,0 +1,213 @@
+# transcode-server
+
+A single-node HTTP service that transcodes media files with ffmpeg. A client reserves a job, uploads the file
+resumably, polls the status and downloads the result. Video is encoded with libx265 in parallel segments, or
+copied without re-encoding.
+
+**It has no authentication. Run it on a private network only.**
+
+## Requirements
+
+- Java 21 or newer. **Prefer Java 24 or newer in production** (see [Known limitations](#known-limitations)).
+- ffmpeg and ffprobe with libx265, and libopus if Opus output is wanted. Developed and tested with ffmpeg 9.1;
+  older versions are untested.
+- Local disk with room for roughly three times the size of every unfinished upload, plus finished outputs.
+
+## Build and run
+
+```sh
+./gradlew bootJar
+
+export SIGNING_SECRET="$(openssl rand -base64 48)"   # keep it: changing it invalidates issued URLs
+export STORAGE_DIR=/var/lib/transcode                # writable by the service user, not containing '%'
+java -jar build/libs/transcode-server-0.1.0.jar
+```
+
+The service listens on port 8080. Run it as an unprivileged user: ffmpeg parses untrusted files.
+
+## Using it
+
+```sh
+SIZE=$(stat -c %s input.mp4)
+HASH=$(sha256sum input.mp4 | cut -d' ' -f1)
+
+# 1. Reserve a job.
+curl -i -X POST http://localhost:8080/v1/transcodes -H 'Content-Type: application/json' -d "{
+  \"file\": { \"size\": $SIZE, \"sha256\": \"$HASH\" },
+  \"output\": {
+    \"container\": \"mp4\",
+    \"video\": { \"codec\": \"libx265\", \"preset\": \"slow\", \"crf\": 23 },
+    \"audio\": { \"codec\": \"aac\" },
+    \"other_streams\": \"drop\"
+  },
+  \"retention\": 86400
+}"
+
+# 2. Upload to the upload_url of the response, in one request or several. -T streams the file from disk.
+curl -i -X PATCH "$UPLOAD_URL" -H 'Content-Type: application/offset+octet-stream' -H 'Upload-Offset: 0' \
+     -T input.mp4
+
+#    After an interruption, ask where to continue, then send the rest.
+curl -I "$UPLOAD_URL"                       # Upload-Offset: 1048576
+tail -c +1048577 input.mp4 | curl -i -X PATCH "$UPLOAD_URL" \
+     -H 'Content-Type: application/offset+octet-stream' -H 'Upload-Offset: 1048576' -T -
+
+# 3. Poll until FINISHED or FAILED.
+curl http://localhost:8080/v1/transcodes/$ID
+
+# 4. Download from download_url. Ranges are supported, so an interrupted download can be resumed.
+curl -C - -o output.mp4 "$DOWNLOAD_URL"
+```
+
+## API
+
+| method and path | purpose |
+|---|---|
+| `POST /v1/transcodes` | reserve a job: `201`, `Location`, `upload_url`, `expires` |
+| `HEAD {upload_url}` | `Upload-Offset` and `Upload-Length` |
+| `PATCH {upload_url}` | append bytes: `204`, or `200` with queue position and ETA when complete |
+| `GET /v1/transcodes/{id}` | status, progress, ETA, segments, `expires`, `download_url`, `error` |
+| `GET {download_url}` | the result; `Range`, `If-Range`, `If-None-Match` and `HEAD` are supported |
+
+Errors are RFC 9457 problem documents. Statuses:
+`RESERVED → UPLOADING → VERIFYING → QUEUED → SPLITTING → TRANSCODING → MERGING → FINISHED`, with `FAILED` and
+`EXPIRED` as side exits. A video copy goes from `QUEUED` straight to `MERGING`.
+
+`expires` is the upload deadline in `RESERVED`, `UPLOADING` and `EXPIRED`, the download deadline in `FINISHED`,
+and `null` otherwise.
+
+| upload request answer | meaning |
+|---|---|
+| `403` | signature missing or wrong |
+| `410` | upload deadline passed |
+| `409` | wrong offset (the right one is in `Upload-Offset`), another request is writing, or the upload is closed |
+| `413` | more bytes than declared; none of that request is kept |
+| `415` | wrong `Content-Type` |
+
+| failure code | cause |
+|---|---|
+| `HASH_MISMATCH`, `SIZE_MISMATCH` | the upload is not the declared file |
+| `UNSUPPORTED_INPUT` | not readable video, or something that cannot be preserved (pixel format, timestamps) |
+| `COPY_NOT_POSSIBLE` | a stream to be copied does not fit the container |
+| `KEEP_STREAMS_UNSUPPORTED` | `keep` was requested and something would have been lost |
+| `ENCODE_FAILED` | ffmpeg failed, for a segment after all attempts |
+| `MERGE_VERIFICATION_FAILED` | the output does not match the source in frames, timing or streams |
+| `TIMEOUT` | a process stalled or exceeded its time limit |
+| `INTERNAL` | a fault in the service; details are in the log and the job row |
+
+### Choosing `keep`
+
+| source has | `mp4` | `mkv` |
+|---|---|---|
+| text subtitles | converted to `mov_text`, styling is lost | kept (`mov_text` becomes ASS) |
+| bitmap subtitles (PGS, VobSub, DVB), font attachments | fails | kept |
+| cover art | kept, unless there are also custom global tags | kept |
+| timecode and other data tracks (common in camera files) | fails | fails |
+| chapters, language, track titles, tags | kept | kept |
+
+## Configuration
+
+Environment variables. Invalid values stop startup.
+
+| variable | default | meaning |
+|---|---|---|
+| `SIGNING_SECRET` | required | HMAC key for signed URLs, at least 32 bytes |
+| `STORAGE_DIR` | required | uploads, segments and outputs |
+| `SQLITE_PATH` | `${STORAGE_DIR}/transcode.db` | database file; keep it on local disk |
+| `PORT` | 8080 | HTTP port |
+| `MAX_QUEUE_SIZE` | 10 | jobs from reservation to finish; further `POST`s get `503` |
+| `UPLOAD_WINDOW_SECONDS` | 86400 | time to complete an upload |
+| `DEFAULT_RETENTION_SECONDS` | 86400 | download window when the client names none |
+| `RETENTION_MIN_SECONDS` | 3600 | shortest `retention` a client may ask for |
+| `RETENTION_MAX_SECONDS` | 604800 | longest `retention` a client may ask for |
+| `EXPIRED_GRACE_SECONDS` | 3600 | how long an expired upload still answers `EXPIRED` |
+| `MAX_FILE_BYTES` | 68719476736 (64 GiB) | largest accepted upload |
+| `DISK_RESERVE_FACTOR` | 3.0 | disk reserved per job, as a multiple of the upload size (at least 1) |
+| `DEFAULT_AUDIO_BITRATE_KBPS` | 192 | bit rate of each encoded audio stream |
+| `SEGMENT_SECONDS` | 180 | target segment length |
+| `CONCURRENT_SEGMENTS` | 4 | segments encoded at once |
+| `THREADS_PER_SEGMENT` | 4 | x265 threads per segment |
+| `SEGMENT_MAX_ATTEMPTS` | 3 | attempts before a segment fails the job |
+| `STALL_TIMEOUT_SECONDS` | 600 | kill ffmpeg after this long without progress |
+| `FFMPEG_TIMEOUT_SECONDS` | 86400 | hard limit for any one ffmpeg run; a segment gets at least 20 s per frame |
+| `FFPROBE_TIMEOUT_SECONDS` | 120 | limit for reading a file's headers |
+| `VERIFY_CONCURRENCY` | 2 | uploads hashed at the same time |
+| `SWEEP_INTERVAL_SECONDS` | 60 | how often expired jobs and orphaned files are removed |
+| `X265_CRF_MIN`, `X265_CRF_MAX` | 18, 35 | accepted CRF range |
+| `INPUT_FORMATS` | `mov,matroska,mpegts` | ffmpeg demuxers allowed for uploads |
+| `TIMESTAMP_TOLERANCE_MS` | 2 | verification: allowed error of the last frame's timestamp |
+| `DURATION_TOLERANCE_MS` | 250 | verification: allowed error of an audio stream's duration |
+| `FFMPEG_PATH`, `FFPROBE_PATH` | `ffmpeg`, `ffprobe` | executables |
+| `LOG_FORMAT` | `ecs` | structured log format: `ecs`, `logstash` or `gelf` |
+| `SERVER_FORWARD_HEADERS_STRATEGY` | unset | set to `native` behind a proxy, so that signed URLs use its address |
+
+**Do not add playlist or script demuxers** (`hls`, `concat`, ...) to `INPUT_FORMATS`: they let an uploaded file
+read other files.
+
+## Sizing
+
+Measured on an 8-core (16-thread) Ryzen 7 5700X with synthetic content; details in [docs/spikes.md](docs/spikes.md).
+A 2 hour 1080p60 file takes about 5 hours at preset `slow` and about 32 hours at `veryslow`. Jobs run one at a
+time. On other hardware, start with `CONCURRENT_SEGMENTS x THREADS_PER_SEGMENT` equal to the number of hardware
+threads.
+
+## Operations
+
+- **Health:** `GET /actuator/health`. **Metrics:** `GET /actuator/metrics/{name}` with `transcode.queue.size`,
+  `transcode.job.active`, `transcode.segments.done`, `transcode.segments.total`, `transcode.disk.reserved`,
+  `transcode.disk.free`.
+- **Logs** are structured JSON on stdout; lines about a job carry `jobId`.
+- **Failures:** the end of ffmpeg's error output is in the job row:
+  `sqlite3 "$SQLITE_PATH" "SELECT error_code, error_log FROM jobs WHERE id = '<id>'"`.
+- **Restarts:** safe at any time. Finished segments are not encoded again; an interrupted split, merge or
+  verification is repeated. After `kill -9`, an ffmpeg process can outlive the service; run it under a
+  supervisor that kills the whole process group (systemd and containers do).
+- **Cleanup:** files in the storage directories that are named after a job id and belong to no job are deleted.
+  Do not point a fresh database at a directory with outputs you want to keep.
+- Rows of `FAILED` jobs are kept, so that their status stays available.
+
+## Security
+
+- Ids are random UUIDv4. Whoever knows a job id can read its status, including the download URL: treat ids as
+  secrets, in logs too.
+- Upload and download URLs are signed with HMAC-SHA256 and expire.
+- ffmpeg and ffprobe get argument lists (no shell), `-nostdin`, an almost empty environment, a protocol
+  whitelist of `file`, a demuxer whitelist, and hard and stall timeouts. No client string becomes an argument:
+  options come from fixed lists, and text taken from the uploaded file reaches ffmpeg in a metadata file.
+- A malicious file can still attack a decoder or exhaust memory. Contain the process.
+
+### Running in a container
+
+```sh
+SIGNING_SECRET="$(openssl rand -base64 48)" docker compose -f deploy/compose.yaml up --build
+```
+
+[deploy/compose.yaml](deploy/compose.yaml) runs the service as an unprivileged user with a read-only root file
+system, no capabilities, CPU, memory and process limits, and **only an internal network, so it has no way out**.
+A small nginx proxy publishes the API on `127.0.0.1:8080` (`LISTEN_ADDRESS`) and hides the actuator endpoints.
+
+**The image and the compose file have not been built or run.** They use Debian's ffmpeg and Java 25, while the
+tests ran with ffmpeg 9.1 and Java 21. Run a few representative files through the container before relying on it.
+
+## Tests
+
+```sh
+./gradlew test
+```
+
+The tests need ffmpeg with libx264, libx265, libopus, libvorbis, libvpx-vp9 and ac3 to generate their media,
+`/bin/sh`, and loopback networking.
+
+## Known limitations
+
+- **Java 21 and virtual threads:** a thread that blocks inside a `synchronized` block pins its carrier, and a
+  burst of such blocks can deadlock the JVM. One case was found and removed during development. Java 24 and newer
+  do not pin in this situation.
+- A source with few safe keyframes (some open-GOP material) yields few, long segments, which limits parallelism.
+- Verification is strict: a damaged file whose frames cannot all be decoded fails instead of producing a
+  slightly shorter output.
+- Not handled: AVI (not in the default `INPUT_FORMATS`), video without timestamps on every packet, edit lists
+  that hide frames in the middle of a file. Field-coded interlaced H.264 and Dolby Vision are untested and may
+  fail.
+- Display rotation is preserved; mirrored display matrices are not.
+- A client that trickles an upload very slowly keeps its job open, even past the deadline.

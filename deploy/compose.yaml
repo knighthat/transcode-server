@@ -1,0 +1,48 @@
+# The service sits on an internal network without any route out. Only the proxy is reachable from outside it.
+# Usage: SIGNING_SECRET="$(openssl rand -base64 48)" docker compose -f deploy/compose.yaml up --build
+services:
+  transcode:
+    build: ..
+    environment:
+      SIGNING_SECRET: ${SIGNING_SECRET:?set SIGNING_SECRET to at least 32 random bytes}
+      # Build upload and download URLs from the address the client used at the proxy.
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+    volumes:
+      - data:/data
+    networks:
+      - backend
+    read_only: true
+    tmpfs:
+      # exec: the SQLite driver loads a native library that it unpacks here.
+      - /tmp:exec,size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    cpus: ${CPU_LIMIT:-16}
+    mem_limit: ${MEMORY_LIMIT:-24g}
+    pids_limit: 2048
+    stop_grace_period: 45s
+    restart: unless-stopped
+
+  proxy:
+    image: nginx:1.28-alpine
+    ports:
+      # Bind to an address on your private network; never to a public one.
+      - "${LISTEN_ADDRESS:-127.0.0.1}:8080:8080"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - backend
+      - frontend
+    depends_on:
+      - transcode
+    restart: unless-stopped
+
+networks:
+  backend:
+    internal: true
+  frontend: {}
+
+volumes:
+  data: {}

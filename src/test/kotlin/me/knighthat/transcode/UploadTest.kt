@@ -261,6 +261,8 @@ class UploadTest : IntegrationTest() {
         clock.advance(Duration.ofSeconds(1))
 
         assertEquals(410, head(reservation.uploadUrl).statusCode())
+        assertEquals(JobStatus.EXPIRED, status(reservation.id))
+        assertFalse(Files.exists(storage.partialUpload(reservation.id)))
         val response = patch(reservation.uploadUrl, 20, content.copyOfRange(20, 30))
         assertEquals(410, response.statusCode())
         assertTrue("deadline" in response.json()["detail"].asText())

@@ -44,6 +44,11 @@ kotlin {
     }
 }
 
+// One artifact in build/libs: the executable jar.
+tasks.jar {
+    enabled = false
+}
+
 tasks.test {
     useJUnitPlatform()
     // A hung ffmpeg or socket must fail a test, not the whole build.

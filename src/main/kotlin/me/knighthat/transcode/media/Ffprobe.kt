@@ -69,9 +69,10 @@ class Ffprobe(
     private val runner: ProcessRunner,
     private val mapper: ObjectMapper,
 ) {
-    fun probe(file: Path): MediaInfo {
+    fun probe(file: Path, formats: List<String> = properties.inputFormats): MediaInfo {
         val json = StringBuilder()
-        val result = run(file, listOf("-show_format", "-show_streams", "-show_chapters", "-of", "json")) {
+        val options = listOf("-show_format", "-show_streams", "-show_chapters", "-of", "json")
+        val result = run(file, options, formats) {
             check(json.length < MAX_JSON_CHARS) { "ffprobe output is implausibly large" }
             json.append(it).append('\n')
         }

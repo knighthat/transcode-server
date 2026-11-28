@@ -15,6 +15,7 @@ import org.springframework.stereotype.Component
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.time.Duration
 
 /** Encodes one video segment, keeping every frame and its timestamp. */
 @Component
@@ -34,7 +35,9 @@ class SegmentEncoder(
 
         var reported = 0L
         val started = System.nanoTime()
-        ffmpeg.run(arguments(job, state, segment, source, temporary), cancellation = cancellation) { progress ->
+        val limit = timeLimit(segment.frames, Duration.ofSeconds(properties.ffmpegTimeoutSeconds))
+        val command = arguments(job, state, segment, source, temporary)
+        ffmpeg.run(command, cancellation = cancellation, hardTimeout = limit) { progress ->
             val now = System.nanoTime()
             if (now - reported >= PROGRESS_INTERVAL_NANOS) {
                 reported = now
@@ -84,8 +87,16 @@ class SegmentEncoder(
             )
     }
 
-    private companion object {
-        const val PROGRESS_INTERVAL_NANOS = 1_000_000_000L
-        const val MIN_FRAMES_FOR_THROUGHPUT = 60
+    companion object {
+        private const val PROGRESS_INTERVAL_NANOS = 1_000_000_000L
+        private const val MIN_FRAMES_FOR_THROUGHPUT = 60
+        private const val SECONDS_PER_FRAME_LIMIT = 20L
+
+        /**
+         * A segment is as long as the source's keyframes make it, possibly the whole file. So the configured
+         * limit is only the minimum: a long segment gets as long as it needs at 0.05 frames per second.
+         */
+        fun timeLimit(frames: Int, configured: Duration): Duration =
+            maxOf(configured, Duration.ofSeconds(frames * SECONDS_PER_FRAME_LIMIT))
     }
 }

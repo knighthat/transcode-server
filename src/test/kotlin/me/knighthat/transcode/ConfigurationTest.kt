@@ -80,6 +80,7 @@ class ConfigurationTest {
         listOf(
             "MAX_QUEUE_SIZE" to "0", "SEGMENT_SECONDS" to "0", "CONCURRENT_SEGMENTS" to "0",
             "DISK_RESERVE_FACTOR" to "0.5", "MAX_FILE_BYTES" to "many", "INPUT_FORMATS" to "mov;rm",
+            "STORAGE_DIR" to "/data/100%",
         ).forEach { assertNotNull(start(valid + it)) { "${it.first}=${it.second} was accepted" } }
     }
 }

@@ -15,10 +15,12 @@ import me.knighthat.transcode.media.VideoPackets
 import me.knighthat.transcode.pipeline.MergeStage
 import me.knighthat.transcode.pipeline.PipelineState
 import me.knighthat.transcode.pipeline.PipelineStateStore
+import me.knighthat.transcode.pipeline.SegmentEncoder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import java.time.Duration
 import java.util.UUID
 
 class SegmentationTest {
@@ -104,6 +106,14 @@ class SegmentationTest {
     fun `the nominal frame rate comes from the timestamps`() {
         assertEquals(Rational(1000, 1000), Segmentation.nominalFrameRate(video("0K", "1", "2")))
         assertEquals(Rational(25_000, 1000), Segmentation.nominalFrameRate(video("0K")))
+    }
+
+    @Test
+    fun `a long segment gets a proportionally long time limit`() {
+        val day = Duration.ofDays(1)
+
+        assertEquals(day, SegmentEncoder.timeLimit(100, day))
+        assertEquals(Duration.ofSeconds(8_640_000), SegmentEncoder.timeLimit(432_000, day))
     }
 
     @Test
