@@ -138,6 +138,22 @@ class JobRepository(private val db: Database) {
         it.sql("DELETE FROM jobs WHERE id = ?").param(id.toString()).update()
     }
 
+    fun updateProgress(id: UUID, progress: Double) = db.write {
+        it.sql("UPDATE jobs SET progress = ? WHERE id = ?").params(progress, id.toString()).update()
+    }
+
+    fun markFinished(id: UUID, downloadExpiresAt: Instant) = db.write {
+        it.sql(
+            """
+            UPDATE jobs SET status = 'FINISHED', download_expires_at = :deadline, reserved_bytes = 0, progress = 1
+            WHERE id = :id AND status IN (:processing)
+            """,
+        )
+            .param("deadline", downloadExpiresAt.epochSecond)
+            .param("processing", JobStatus.PROCESSING.map(JobStatus::name))
+            .param("id", id.toString()).update()
+    }
+
     private fun map(rs: ResultSet): Job = Job(
         id = UUID.fromString(rs.getString("id")),
         status = JobStatus.valueOf(rs.getString("status")),

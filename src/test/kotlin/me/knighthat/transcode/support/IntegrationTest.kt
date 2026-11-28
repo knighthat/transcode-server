@@ -3,6 +3,7 @@ package me.knighthat.transcode.support
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import me.knighthat.transcode.job.Database
+import me.knighthat.transcode.pipeline.JobRunner
 import me.knighthat.transcode.storage.DiskSpace
 import me.knighthat.transcode.storage.Storage
 import org.junit.jupiter.api.BeforeEach
@@ -93,10 +94,15 @@ abstract class IntegrationTest {
     @Autowired
     protected lateinit var mapper: ObjectMapper
 
+    @Autowired
+    protected lateinit var runner: JobRunner
+
     protected val http: HttpClient = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()
 
     @BeforeEach
     fun resetState() {
+        // Nothing processes jobs unless a test asks for it, so that tests can arrange states by hand.
+        runner.pause()
         clock.reset()
         disk.usable.set(FakeDiskSpace.PLENTY)
         db.write { it.sql("DELETE FROM jobs").update() }

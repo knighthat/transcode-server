@@ -32,6 +32,7 @@ data class StreamInfo(
     val height: Int? = null,
     val averageFrameRate: Rational? = null,
     val frameCount: Long? = null,
+    val timeBase: Rational? = null,
     val dispositions: Set<String> = emptySet(),
     val tags: Map<String, String> = emptyMap(),
     /** Display-matrix rotation in degrees, if the stream carries one. */
@@ -123,6 +124,7 @@ class Ffprobe(
         height = node.path("height").asInt(0).takeIf { it > 0 },
         averageFrameRate = Rational.parse(node.path("avg_frame_rate").asText(null)),
         frameCount = node.path("nb_frames").asText(null)?.toLongOrNull(),
+        timeBase = Rational.parse(node.path("time_base").asText(null)),
         dispositions = node.path("disposition").properties().filter { it.value.asInt() != 0 }.map { it.key }.toSet(),
         tags = tags(node.path("tags")),
         rotation = node.path("side_data_list").firstOrNull { it.has("rotation") }?.path("rotation")?.asInt(),
