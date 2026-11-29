@@ -128,7 +128,7 @@ curl -C - -o output.mp4 "$DOWNLOAD_URL"
 | `POST /v1/transcodes` | reserve a job: `201`, `Location`, `upload_url`, `expires` |
 | `HEAD {upload_url}` | `Upload-Offset` and `Upload-Length` |
 | `PATCH {upload_url}` | append bytes: `204`, or `200` with queue position and ETA when complete |
-| `GET /v1/transcodes/{id}` | status, progress, ETA, segments, `video_copied`, `expires`, `download_url`, `error` |
+| `GET /v1/transcodes/{id}` | status, progress, ETA, segments, `estimated_size_bytes`, `video_copied`, `expires`, `download_url`, `error` |
 | `GET {download_url}` | the result; `Range`, `If-Range`, `If-None-Match` and `HEAD` are supported |
 
 Errors are RFC 9457 problem documents. Statuses:
@@ -171,6 +171,15 @@ preset and the CRF limits. Whatever fails is not offered. Ask `GET /v1/capabilit
 | `libvpx-vp9` | `0` (slowest) to `5`: `-cpu-used` at the `good` deadline | 15 to 50 | `mkv` |
 
 CRF values of different encoders are not comparable. Hardware encoders are not supported.
+
+### Estimated output size
+
+While a job is `TRANSCODING`, `estimated_size_bytes` is the likely size of the result. It is `null` until the
+first segment is finished and is updated with each one. The video of the finished segments is scaled up to all
+frames, and the audio and kept streams, which are complete after the split, are added.
+
+It is an estimate: CRF encoding spends more bytes on some scenes than on others, so it can be far off while few
+segments are done. It is `null` in every other status, and a video copy has none.
 
 ### Streams that already match
 

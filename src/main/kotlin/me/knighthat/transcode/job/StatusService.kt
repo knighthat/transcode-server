@@ -10,7 +10,10 @@ data class JobView(
     val progress: Double?,
     val segments: SegmentSummary?,
     val expires: Instant?,
-)
+) {
+    val estimatedSizeBytes: Long?
+        get() = segments?.estimatedOutputBytes.takeIf { job.status == JobStatus.TRANSCODING }
+}
 
 @Service
 class StatusService(

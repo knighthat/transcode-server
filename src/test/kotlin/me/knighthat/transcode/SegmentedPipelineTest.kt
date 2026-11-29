@@ -2,6 +2,8 @@ package me.knighthat.transcode
 
 import me.knighthat.transcode.job.JobStatus
 import me.knighthat.transcode.job.SegmentRepository
+import me.knighthat.transcode.job.SegmentStatus
+import me.knighthat.transcode.pipeline.SegmentFiles
 import me.knighthat.transcode.job.ThroughputRepository
 import me.knighthat.transcode.support.FfmpegControl
 import me.knighthat.transcode.support.FfmpegControl.Stage
@@ -18,6 +20,7 @@ import java.net.Socket
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 class SegmentedPipelineTest : PipelineTest() {
 
@@ -153,6 +156,38 @@ class SegmentedPipelineTest : PipelineTest() {
 
         val job = finish(id)
         assertSameTiming(source, job.file)
+    }
+
+    @Test
+    fun `the size estimate follows each finished segment and ends with transcoding`() {
+        FfmpegControl.gate(Stage.ENCODE, pass = 0)
+        FfmpegControl.hold(Stage.MERGE)
+        val id = transcode(variableFrameRate())
+        waitUntil("transcoding") { status(id)["status"].asString() == "TRANSCODING" }
+        assertTrue(status(id)["estimated_size_bytes"].isNull) { "nothing is finished yet" }
+
+        val work = storage.workDirectory(id)
+        val estimates = (1..2).map { done ->
+            FfmpegControl.allowOne(Stage.ENCODE)
+            waitUntil("$done segment(s) done") { status(id)["segments"]["done"].asInt() == done }
+            val pieces = segments.list(id)
+            val finished = pieces.filter { it.status == SegmentStatus.DONE }
+            val video = finished.sumOf { Files.size(work.resolve(it.outputName)) }.toDouble() /
+                finished.sumOf { it.frames } * pieces.sumOf { it.frames }
+            val estimate = status(id)["estimated_size_bytes"].asLong()
+            assertEquals(Files.size(work.resolve(SegmentFiles.AUX)) + video.roundToLong(), estimate)
+            estimate
+        }
+
+        FfmpegControl.openGate(Stage.ENCODE)
+        waitUntil("merging") { status(id)["status"].asString() == "MERGING" }
+        assertTrue(status(id)["estimated_size_bytes"].isNull)
+        FfmpegControl.release(Stage.MERGE)
+
+        val job = finish(id)
+        assertTrue(job.status["estimated_size_bytes"].isNull)
+        val size = Files.size(job.file)
+        estimates.forEach { assertTrue(abs(it - size) < size / 4) { "Estimated $it bytes, wrote $size" } }
     }
 
     @Test

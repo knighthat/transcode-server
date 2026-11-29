@@ -72,6 +72,11 @@ object FfmpegControl {
         Files.createFile(directory.resolve("gate-$stage"))
     }
 
+    /** Lets one more invocation of [stage] through a closed gate. */
+    fun allowOne(stage: Stage) {
+        Files.createTempFile(directory, "allow-$stage-", "")
+    }
+
     fun openGate(stage: Stage) {
         Files.deleteIfExists(directory.resolve("gate-$stage"))
     }

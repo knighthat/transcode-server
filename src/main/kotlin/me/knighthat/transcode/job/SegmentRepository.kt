@@ -2,11 +2,33 @@ package me.knighthat.transcode.job
 
 import org.springframework.stereotype.Repository
 import java.util.UUID
+import kotlin.math.roundToLong
 
 /** Totals over the segments of one job. */
-data class SegmentSummary(val done: Int, val total: Int, val doneFrames: Long, val totalFrames: Long) {
+data class SegmentSummary(
+    val done: Int,
+    val total: Int,
+    val doneFrames: Long,
+    val totalFrames: Long,
+    /** Frames and bytes of the finished segments whose size is known. */
+    val sizedFrames: Long,
+    val sizedBytes: Long,
+    /** Size of everything but the video, see [JobRepository.saveSideBytes]. */
+    val sideBytes: Long?,
+) {
     val remainingSegments: Int get() = total - done
     val remainingFrames: Long get() = totalFrames - doneFrames
+
+    /**
+     * The likely size of the output: the video of the finished segments, scaled up to all frames, plus the
+     * rest. `null` until a segment is finished.
+     */
+    val estimatedOutputBytes: Long?
+        get() = if (sideBytes == null || sizedFrames == 0L) {
+            null
+        } else {
+            sideBytes + (sizedBytes.toDouble() / sizedFrames * totalFrames).roundToLong()
+        }
 }
 
 enum class SegmentStatus { PENDING, IN_PROGRESS, DONE, FAILED }
@@ -76,10 +98,13 @@ class SegmentRepository(private val db: Database) {
             .params(frames, segment.jobId.toString(), segment.index).update()
     }
 
-    fun markDone(segment: Segment, encodeFps: Double) = db.write {
+    fun markDone(segment: Segment, encodeFps: Double, outputBytes: Long) = db.write {
         it.sql(
-            "UPDATE segments SET status = 'DONE', done_frames = frames, encode_fps = ? WHERE job_id = ? AND idx = ?",
-        ).params(encodeFps, segment.jobId.toString(), segment.index).update()
+            """
+            UPDATE segments SET status = 'DONE', done_frames = frames, encode_fps = ?, output_bytes = ?
+            WHERE job_id = ? AND idx = ?
+            """,
+        ).params(encodeFps, outputBytes, segment.jobId.toString(), segment.index).update()
     }
 
     /** Hands a segment back. An attempt that was cut short from outside does not count. */
@@ -125,13 +150,25 @@ class SegmentRepository(private val db: Database) {
                    COALESCE(SUM(status = 'DONE'), 0) AS done,
                    COALESCE(SUM(frames), 0) AS total_frames,
                    COALESCE(SUM(CASE WHEN status = 'DONE' THEN frames ELSE MIN(done_frames, frames) END), 0)
-                       AS done_frames
-            FROM segments WHERE job_id = ?
+                       AS done_frames,
+                   COALESCE(SUM(CASE WHEN status = 'DONE' AND output_bytes IS NOT NULL THEN frames END), 0)
+                       AS sized_frames,
+                   COALESCE(SUM(CASE WHEN status = 'DONE' THEN output_bytes END), 0) AS sized_bytes,
+                   (SELECT side_bytes FROM jobs WHERE id = :job) AS side_bytes
+            FROM segments WHERE job_id = :job
             """,
         )
-            .param(jobId.toString())
+            .param("job", jobId.toString())
             .query { rs, _ ->
-                SegmentSummary(rs.getInt("done"), rs.getInt("total"), rs.getLong("done_frames"), rs.getLong("total_frames"))
+                SegmentSummary(
+                    done = rs.getInt("done"),
+                    total = rs.getInt("total"),
+                    doneFrames = rs.getLong("done_frames"),
+                    totalFrames = rs.getLong("total_frames"),
+                    sizedFrames = rs.getLong("sized_frames"),
+                    sizedBytes = rs.getLong("sized_bytes"),
+                    sideBytes = rs.getLong("side_bytes").takeUnless { rs.wasNull() },
+                )
             }
             .single()
             .takeIf { it.total > 0 }

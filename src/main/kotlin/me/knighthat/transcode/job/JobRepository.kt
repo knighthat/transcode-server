@@ -186,6 +186,11 @@ class JobRepository(private val db: Database) {
         it.sql("UPDATE jobs SET plan = ? WHERE id = ?").params(state, id.toString()).update()
     }
 
+    /** What goes into the output beside the encoded video: audio, kept streams and cover art. */
+    fun saveSideBytes(id: UUID, bytes: Long) = db.write {
+        it.sql("UPDATE jobs SET side_bytes = ? WHERE id = ?").params(bytes, id.toString()).update()
+    }
+
     fun updateProgress(id: UUID, progress: Double) = db.write {
         it.sql("UPDATE jobs SET progress = ? WHERE id = ?").params(progress, id.toString()).update()
     }

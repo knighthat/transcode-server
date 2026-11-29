@@ -57,7 +57,7 @@ class SegmentEncoder(
         }
         Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE)
         val fps = segment.frames / seconds
-        segments.markDone(segment, fps)
+        segments.markDone(segment, fps, Files.size(target))
         Files.deleteIfExists(source)
 
         // The last few frames of a file say little about speed: start-up time dominates them.

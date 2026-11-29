@@ -27,6 +27,8 @@ data class StatusResponse(
     val progress: Double?,
     @get:JsonProperty("eta_seconds") val etaSeconds: Long?,
     val segments: SegmentCounts?,
+    /** Only while transcoding, from the first finished segment on. */
+    @get:JsonProperty("estimated_size_bytes") val estimatedSizeBytes: Long?,
     /** Also true when the server chose to copy; that is decided when the upload is verified. */
     @get:JsonProperty("video_copied") val videoCopied: Boolean,
     val expires: Instant?,
@@ -56,6 +58,7 @@ class StatusController(private val status: StatusService, private val signedUrls
                 etaSeconds = view.queue.etaSeconds,
                 segments = view.segments?.let { SegmentCounts(it.done, it.total) },
                 videoCopied = job.output.copiesVideo,
+                estimatedSizeBytes = view.estimatedSizeBytes,
                 expires = view.expires,
                 downloadUrl = downloadUrl,
                 error = job.errorCode?.takeIf { job.status == JobStatus.FAILED }

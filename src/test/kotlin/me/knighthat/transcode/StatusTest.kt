@@ -56,8 +56,8 @@ class StatusTest : IntegrationTest() {
 
         assertEquals(
             listOf(
-                "id", "status", "queue_position", "progress", "eta_seconds", "segments", "video_copied", "expires",
-                "download_url", "error",
+                "id", "status", "queue_position", "progress", "eta_seconds", "segments", "estimated_size_bytes",
+                "video_copied", "expires", "download_url", "error",
             ),
             body.propertyNames().toList(),
         )

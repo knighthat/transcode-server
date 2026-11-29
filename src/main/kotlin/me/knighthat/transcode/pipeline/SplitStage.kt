@@ -60,6 +60,9 @@ class SplitStage(
         val aux = writeAux(source, directory, job.output.audioBitrateKbps, cancellation)
         val side = preparation.sideFiles(source, directory, cancellation)
 
+        // Final already: the merge only copies these into the output.
+        val sideBytes = (listOfNotNull(aux) + side.covers).sumOf { Files.size(it) }
+
         val state = PipelineState(
             plan = source.plan,
             expectation = source.expectation,
@@ -89,6 +92,7 @@ class SplitStage(
                 },
             )
             states.save(job.id, state)
+            jobs.saveSideBytes(job.id, sideBytes)
             jobs.transition(job.id, JobStatus.SPLITTING, JobStatus.TRANSCODING)
         }
         log.info("Split into {} segment(s)", pieces.size)
