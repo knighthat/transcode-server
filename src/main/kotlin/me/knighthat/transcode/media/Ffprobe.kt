@@ -66,6 +66,7 @@ class ProbeException(val timedOut: Boolean, val log: String) :
 @Component
 class Ffprobe(
     private val properties: TranscodeProperties,
+    private val binaries: FfmpegBinaries,
     private val runner: ProcessRunner,
     private val mapper: ObjectMapper,
 ) {
@@ -90,7 +91,7 @@ class Ffprobe(
         onLine: (String) -> Unit,
     ): ProcessResult = runner.run(
         command = listOf(
-            properties.ffprobePath, "-v", "error", "-protocol_whitelist", "file",
+            binaries.ffprobe, "-v", "error", "-protocol_whitelist", "file",
             "-format_whitelist", formats.joinToString(","),
         ) + options + listOf("-i", file.toString()),
         hardTimeout = timeout,

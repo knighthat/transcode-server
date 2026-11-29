@@ -1,6 +1,7 @@
 package me.knighthat.transcode.observability
 
 import me.knighthat.transcode.config.TranscodeProperties
+import me.knighthat.transcode.media.FfmpegBinaries
 import me.knighthat.transcode.media.ProcessRunner
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -10,13 +11,13 @@ import java.time.Duration
 
 /** Fails startup early for what would otherwise only fail inside a job, and warns about unsafe set-ups. */
 @Component
-class StartupChecks(properties: TranscodeProperties, runner: ProcessRunner) {
+class StartupChecks(properties: TranscodeProperties, binaries: FfmpegBinaries, runner: ProcessRunner) {
     init {
         val version = runner.run(
-            listOf(properties.ffprobePath, "-version"),
+            listOf(binaries.ffprobe, "-version"),
             hardTimeout = Duration.ofSeconds(properties.ffprobeTimeoutSeconds),
         )
-        check(version.succeeded) { "Cannot run ${properties.ffprobePath}: ${version.stderrTail}" }
+        check(version.succeeded) { "Cannot run ${binaries.ffprobe}: ${version.stderrTail}" }
 
         if (effectiveUserId() == 0) {
             LoggerFactory.getLogger(StartupChecks::class.java).warn(

@@ -4,6 +4,7 @@ import me.knighthat.transcode.config.EncodingLayout
 import me.knighthat.transcode.config.TranscodeProperties
 import me.knighthat.transcode.job.Throughput
 import me.knighthat.transcode.job.ThroughputRepository
+import me.knighthat.transcode.media.FfmpegBinaries
 import me.knighthat.transcode.media.Outcome
 import me.knighthat.transcode.media.ProcessRunner
 import me.knighthat.transcode.media.Rational
@@ -30,6 +31,7 @@ class ThroughputBenchmark(
     private val throughput: ThroughputRepository,
     private val runner: ProcessRunner,
     private val properties: TranscodeProperties,
+    private val binaries: FfmpegBinaries,
 ) : SmartLifecycle {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -116,7 +118,7 @@ class ThroughputBenchmark(
 
     private fun ffmpeg(arguments: List<String>): Boolean {
         val result = runner.run(
-            command = listOf(properties.ffmpegPath, "-nostdin", "-hide_banner", "-v", "error", "-y") + arguments,
+            command = listOf(binaries.ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-y") + arguments,
             hardTimeout = Duration.ofSeconds(properties.benchmarkTimeoutSeconds),
         )
         if (result.outcome == Outcome.CANCELLED) throw Interrupted()
@@ -128,11 +130,11 @@ class ThroughputBenchmark(
         parts += layout.toString()
         parts += registry.video.values.map { "${it.encoder}=${it.presets}" }
         val result = runner.run(
-            command = listOf(properties.ffmpegPath, "-version"),
+            command = listOf(binaries.ffmpeg, "-version"),
             hardTimeout = Duration.ofSeconds(properties.ffprobeTimeoutSeconds),
             onStdout = { parts.add(it) },
         )
-        check(result.succeeded) { "Cannot run ${properties.ffmpegPath}: ${result.stderrTail}" }
+        check(result.succeeded) { "Cannot run ${binaries.ffmpeg}: ${result.stderrTail}" }
         val digest = MessageDigest.getInstance("SHA-256").digest(parts.joinToString("\n").toByteArray())
         return HexFormat.of().formatHex(digest)
     }

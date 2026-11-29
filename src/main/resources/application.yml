@@ -31,7 +31,7 @@ management:
     diskspace:
       path: ${STORAGE_DIR:.}
 
-# Environment variables are documented in README.md. SIGNING_SECRET and STORAGE_DIR have no default.
+# Environment variables are documented in README.md. SIGNING_SECRET, STORAGE_DIR and FFMPEG_HOME have no default.
 transcode:
   max-queue-size: ${MAX_QUEUE_SIZE:10}
   upload-window-seconds: ${UPLOAD_WINDOW_SECONDS:86400}
@@ -44,8 +44,7 @@ transcode:
   signing-secret: ${SIGNING_SECRET:}
   storage-dir: ${STORAGE_DIR:}
   sqlite-path: ${SQLITE_PATH:}
-  ffmpeg-path: ${FFMPEG_PATH:ffmpeg}
-  ffprobe-path: ${FFPROBE_PATH:ffprobe}
+  ffmpeg-home: ${FFMPEG_HOME:}
   max-file-bytes: ${MAX_FILE_BYTES:68719476736}
   disk-reserve-factor: ${DISK_RESERVE_FACTOR:3.0}
   default-audio-bitrate-kbps: ${DEFAULT_AUDIO_BITRATE_KBPS:192}

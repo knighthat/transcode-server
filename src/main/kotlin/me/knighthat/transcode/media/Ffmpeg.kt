@@ -13,7 +13,11 @@ data class Progress(val frame: Long, val outTimeMicros: Long)
 
 /** Runs ffmpeg for a job: common safety options, progress parsing, timeouts and failure mapping. */
 @Component
-class Ffmpeg(private val properties: TranscodeProperties, private val runner: ProcessRunner) {
+class Ffmpeg(
+    private val properties: TranscodeProperties,
+    private val binaries: FfmpegBinaries,
+    private val runner: ProcessRunner,
+) {
 
     /** An input restricted to local files and the given demuxers. */
     fun input(file: Path, formats: List<String> = properties.inputFormats, options: List<String> = emptyList()) =
@@ -34,7 +38,7 @@ class Ffmpeg(private val properties: TranscodeProperties, private val runner: Pr
         var outTime = 0L
         val result = runner.run(
             command = listOf(
-                properties.ffmpegPath, "-nostdin", "-hide_banner", "-v", "error", "-nostats", "-progress", "pipe:1",
+                binaries.ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-nostats", "-progress", "pipe:1",
                 "-y",
             ) + arguments,
             hardTimeout = hardTimeout,

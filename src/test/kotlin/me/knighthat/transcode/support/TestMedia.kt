@@ -24,7 +24,12 @@ object TestMedia {
     fun ffmpeg(vararg args: String) = run(listOf("ffmpeg", "-nostdin", "-v", "error", "-y") + args)
 
     fun run(command: List<String>): String {
-        val process = ProcessBuilder(command).redirectErrorStream(true).directory(directory.toFile()).start()
+        val program = when (command.first()) {
+            "ffmpeg" -> TestFfmpeg.binaries.ffmpeg
+            "ffprobe" -> TestFfmpeg.binaries.ffprobe
+            else -> command.first()
+        }
+        val process = ProcessBuilder(listOf(program) + command.drop(1)).redirectErrorStream(true).directory(directory.toFile()).start()
         val output = process.inputStream.bufferedReader().readText()
         check(process.waitFor(5, TimeUnit.MINUTES) && process.exitValue() == 0) {
             "${command.joinToString(" ")}\n$output"

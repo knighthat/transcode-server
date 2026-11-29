@@ -9,22 +9,62 @@ in parallel segments, or copied without re-encoding.
 ## Requirements
 
 - Java 21 or newer. **Prefer Java 24 or newer in production** (see [Known limitations](#known-limitations)).
-- ffmpeg and ffprobe. The encoders it has among libx265, libx264, libsvtav1, libvpx-vp9, aac and libopus are
-  offered (see [What a server supports](#what-a-server-supports)). Developed and tested with ffmpeg 9.1; older
-  versions are untested.
+- Linux. The build provides ffmpeg for x86_64 with glibc 2.28 or newer, so none needs to be installed (see
+  [ffmpeg](#ffmpeg)).
 - Local disk with room for roughly three times the size of every unfinished upload, plus finished outputs.
 
 ## Build and run
 
-```sh
-./gradlew bootJar
+Building needs `tar` with xz support and, the first time, access to github.com to download ffmpeg.
 
-export SIGNING_SECRET="$(openssl rand -base64 48)"   # keep it: changing it invalidates issued URLs
-export STORAGE_DIR=/var/lib/transcode                # writable by the service user, not containing '%'
-java -jar build/libs/transcode-server-0.1.0.jar
+```sh
+./gradlew assemble
 ```
 
+This lays out everything a server needs:
+
+```
+build/start.sh                                  launch script
+build/transcode-server/transcode-server.jar     the service
+build/ffmpeg/                                   ffmpeg: bin/, lib/ and its license
+```
+
+Copy these three, keeping their relative places, and start the script:
+
+```sh
+export SIGNING_SECRET="$(openssl rand -base64 48)"   # keep it: changing it invalidates issued URLs
+export STORAGE_DIR=/var/lib/transcode                # writable by the service user, not containing '%'
+build/start.sh
+```
+
+The script uses `java` from `JAVA_HOME` or the `PATH`, passes `JAVA_OPTS` to the JVM and its own arguments to
+the service.
+
 The service listens on port 8080. Run it as an unprivileged user: ffmpeg parses untrusted files.
+
+## ffmpeg
+
+The service runs `bin/ffmpeg` and `bin/ffprobe` of the directory named by `FFMPEG_HOME`. The launch script sets
+it to the `ffmpeg` directory next to itself, unless it is already set:
+
+```sh
+FFMPEG_HOME=/opt/my-ffmpeg build/start.sh    # another build
+FFMPEG_HOME=/usr build/start.sh              # the one installed on the machine
+```
+
+Such a build must run without `LD_LIBRARY_PATH`: ffmpeg is started with an almost empty environment. Only
+ffmpeg 9.1 is tested. Running the jar without the script requires `FFMPEG_HOME` to be set.
+
+**The pinned build** is one fixed [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) release
+(formerly BtbN): the shared GPL build of ffmpeg 9.1 for Linux x86_64, about 200 MB unpacked. Its SHA-256 is
+checked when it is unpacked into `build/ffmpeg`. To change the version, edit `ffmpegRelease`, `ffmpegBuild` and
+`ffmpegSha256` in `build.gradle.kts`, taking the checksum from the release's `checksums.sha256`. FFmpeg-Builds
+keeps the last build of each month for two years and other daily builds for only 14 days, so **pin a month's
+last build**. To build without the download, or after a release is gone, keep a copy of the archive and run
+`./gradlew assemble -PffmpegArchive=/path/to/archive.tar.xz`.
+
+**License:** the pinned build is under the GPL, version 3 or later. If you give it to others, on its own or in a
+container image, you have to meet the GPL's terms for it, including offering the corresponding source.
 
 ## Using it
 
@@ -158,7 +198,7 @@ Environment variables. Invalid values stop startup.
 | `INPUT_FORMATS` | `mov,matroska,mpegts` | ffmpeg demuxers allowed for uploads |
 | `TIMESTAMP_TOLERANCE_MS` | 2 | verification: allowed error of the last frame's timestamp |
 | `DURATION_TOLERANCE_MS` | 250 | verification: allowed error of an audio stream's duration |
-| `FFMPEG_PATH`, `FFPROBE_PATH` | `ffmpeg`, `ffprobe` | executables |
+| `FFMPEG_HOME` | set by `start.sh` | directory with `bin/ffmpeg` and `bin/ffprobe` |
 | `LOG_FORMAT` | `ecs` | structured log format: `ecs`, `logstash` or `gelf` |
 | `SERVER_FORWARD_HEADERS_STRATEGY` | unset | set to `native` behind a proxy, so that signed URLs use its address |
 
@@ -175,8 +215,8 @@ Each server measures its own speed for ETA estimates. When ffmpeg's version outp
 or the offered presets differ from the last measurement, startup encodes a short 720p clip with every preset
 before the service answers. That took under 5 minutes for 32 presets on an 8-core Ryzen 7 5700X, mostly for the
 slow VP9 presets; other starts spent about 2 seconds on the scan. The values are rough: larger resolutions are
-derived from 720p by pixel count, and finished segments correct them. A library upgrade that leaves
-`ffmpeg -version` unchanged goes unnoticed; to measure again, run
+derived from 720p by pixel count, and finished segments correct them. With your own ffmpeg, a library
+upgrade that leaves `ffmpeg -version` unchanged goes unnoticed; to measure again, run
 `sqlite3 "$SQLITE_PATH" "DELETE FROM benchmark"` and restart.
 
 ## Operations
@@ -203,6 +243,7 @@ derived from 720p by pixel count, and finished segments correct them. A library 
   whitelist of `file`, a demuxer whitelist, and hard and stall timeouts. No client string becomes an argument:
   options come from fixed lists, and text taken from the uploaded file reaches ffmpeg in a metadata file.
 - A malicious file can still attack a decoder or exhaust memory. Contain the process.
+- Install the service so that its user cannot write to `start.sh`, the jar or `FFMPEG_HOME`.
 
 ### Running in a container
 
@@ -214,8 +255,8 @@ SIGNING_SECRET="$(openssl rand -base64 48)" docker compose -f deploy/compose.yam
 system, no capabilities, CPU, memory and process limits, and **only an internal network, so it has no way out**.
 A small nginx proxy publishes the API on `127.0.0.1:8080` (`LISTEN_ADDRESS`) and hides the actuator endpoints.
 
-**The image and the compose file have not been built or run.** They use Debian's ffmpeg and Java 25, while the
-tests ran with ffmpeg 9.1 and Java 21. Run a few representative files through the container before relying on it.
+**The image and the compose file have not been built or run.** They use Debian and Java 25, while the tests ran
+on another distribution with Java 21. Run a few representative files through the container before relying on it.
 
 ## Tests
 
@@ -223,8 +264,7 @@ tests ran with ffmpeg 9.1 and Java 21. Run a few representative files through th
 ./gradlew test
 ```
 
-The tests need ffmpeg with libx264, libx265, libsvtav1, libvpx-vp9, libopus, libvorbis and ac3, `/bin/sh`, and
-loopback networking.
+The tests use the pinned ffmpeg. They need Linux x86_64, `/bin/sh` and loopback networking.
 
 ## Known limitations
 

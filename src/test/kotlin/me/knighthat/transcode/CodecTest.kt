@@ -5,6 +5,7 @@ import me.knighthat.transcode.codec.Container
 import me.knighthat.transcode.codec.ContainerMatrix
 import me.knighthat.transcode.config.EncodingLayout
 import me.knighthat.transcode.media.ProcessRunner
+import me.knighthat.transcode.support.TestFfmpeg
 import me.knighthat.transcode.support.testProperties
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -16,6 +17,10 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class CodecTest {
+
+    private fun registry(ffmpeg: String = TestFfmpeg.binaries.ffmpeg) = CodecRegistry(
+        testProperties(), TestFfmpeg.binaries.copy(ffmpeg = ffmpeg), ProcessRunner(),
+    )
 
     @Test
     fun `video matrix`() {
@@ -80,7 +85,7 @@ class CodecTest {
         )
         fake.toFile().setExecutable(true)
 
-        val registry = CodecRegistry(testProperties(ffmpegPath = fake.toString()), ProcessRunner())
+        val registry = registry(fake.toString())
 
         assertEquals(emptySet<String>(), registry.video.keys)
         assertEquals(setOf("aac"), registry.audio.keys)
@@ -108,7 +113,7 @@ class CodecTest {
         )
         fake.toFile().setExecutable(true)
 
-        val registry = CodecRegistry(testProperties(ffmpegPath = fake.toString()), ProcessRunner())
+        val registry = registry(fake.toString())
 
         val encoder = registry.video.getValue("libx265")
         assertEquals(setOf("yuv420p", "yuv420p10le"), encoder.pixelFormats)
@@ -133,7 +138,7 @@ class CodecTest {
 
     @Test
     fun `the real ffmpeg offers libx265 with its pixel formats`() {
-        val registry = CodecRegistry(testProperties(), ProcessRunner())
+        val registry = registry()
 
         val encoder = registry.video.getValue("libx265")
         assertEquals(18..35, encoder.crfRange)

@@ -4,22 +4,21 @@ WORKDIR /src
 COPY gradlew settings.gradle.kts build.gradle.kts ./
 COPY gradle gradle
 COPY src src
-RUN ./gradlew --no-daemon bootJar
+RUN ./gradlew --no-daemon assemble
 
 # Java 24 or newer at run time: it no longer pins virtual threads inside synchronized blocks.
 FROM eclipse-temurin:25-jre AS jre
 
 FROM debian:trixie-slim
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
 COPY --from=jre /opt/java/openjdk /opt/java
 RUN useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin transcode \
     && install -d -o transcode -g transcode /data
-COPY --from=build /src/build/libs/transcode-server-*.jar /app/transcode-server.jar
+COPY --from=build /src/build/start.sh /app/
+COPY --from=build /src/build/transcode-server /app/transcode-server
+COPY --from=build /src/build/ffmpeg /app/ffmpeg
 USER transcode
-ENV STORAGE_DIR=/data
+# Most of the memory belongs to the ffmpeg processes, not to the JVM.
+ENV STORAGE_DIR=/data JAVA_HOME=/opt/java JAVA_OPTS=-XX:MaxRAMPercentage=15
 VOLUME /data
 EXPOSE 8080
-# Most of the memory belongs to the ffmpeg processes, not to the JVM.
-ENTRYPOINT ["/opt/java/bin/java", "-XX:MaxRAMPercentage=15", "-jar", "/app/transcode-server.jar"]
+ENTRYPOINT ["/app/start.sh"]

@@ -6,6 +6,7 @@ import me.knighthat.transcode.config.EncodingLayout
 import me.knighthat.transcode.job.ThroughputRepository
 import me.knighthat.transcode.media.ProcessRunner
 import me.knighthat.transcode.support.IntegrationTest
+import me.knighthat.transcode.support.TestFfmpeg
 import me.knighthat.transcode.support.testProperties
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -44,10 +45,12 @@ class BenchmarkTest : IntegrationTest() {
     }
 
     private fun benchmark(ffmpeg: Path) {
-        val properties = testProperties(ffmpegPath = ffmpeg.toString()).copy(benchmarkEnabled = true)
+        val properties = testProperties().copy(benchmarkEnabled = true)
         val processes = ProcessRunner()
+        val binaries = TestFfmpeg.binaries.copy(ffmpeg = ffmpeg.toString())
         ThroughputBenchmark(
-            CodecRegistry(properties, processes), EncodingLayout(2, 1), throughput, processes, properties,
+            CodecRegistry(properties, binaries, processes), EncodingLayout(2, 1), throughput, processes, properties,
+            binaries,
         ).start()
     }
 

@@ -12,7 +12,13 @@ object FfmpegControl {
 
     private val directory: Path = Files.createTempDirectory("ffmpeg-control")
 
-    val executable: Path = directory.resolve("ffmpeg-wrapper").also { script ->
+    /** An FFMPEG_HOME whose ffmpeg is the wrapper and whose ffprobe is the real one. */
+    val home: Path = directory.resolve("home")
+
+    init {
+        val bin = Files.createDirectories(home.resolve("bin"))
+        Files.createSymbolicLink(bin.resolve("ffprobe"), Path.of(TestFfmpeg.binaries.ffprobe))
+        val script = bin.resolve("ffmpeg")
         Files.writeString(
             script,
             """
@@ -42,14 +48,14 @@ object FfmpegControl {
                 /usr/bin/rm "${'$'}token" 2>/dev/null && exec /usr/bin/sleep 600
               done
             fi
-            exec ffmpeg "${'$'}@"
+            exec '${TestFfmpeg.binaries.ffmpeg}' "${'$'}@"
             """.trimIndent() + "\n",
         )
         script.toFile().setExecutable(true)
     }
 
     fun reset() {
-        Files.list(directory).use { files -> files.filter { it != executable }.forEach(Files::delete) }
+        Files.list(directory).use { files -> files.filter { it != home }.forEach(Files::delete) }
     }
 
     fun hold(stage: Stage) {

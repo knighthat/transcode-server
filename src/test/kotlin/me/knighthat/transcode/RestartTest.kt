@@ -57,7 +57,7 @@ class RestartTest {
         builder.environment().putAll(
             mapOf(
                 "PORT" to port.toString(), "SIGNING_SECRET" to IntegrationTest.SECRET,
-                "STORAGE_DIR" to storage.toString(), "FFMPEG_PATH" to FfmpegControl.executable.toString(),
+                "STORAGE_DIR" to storage.toString(), "FFMPEG_HOME" to FfmpegControl.home.toString(),
                 "SEGMENT_SECONDS" to "2", "CONCURRENT_SEGMENTS" to "2", "THREADS_PER_SEGMENT" to "2",
                 "BENCHMARK_ENABLED" to "false",
             ),

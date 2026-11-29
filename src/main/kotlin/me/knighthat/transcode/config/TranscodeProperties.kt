@@ -29,8 +29,8 @@ data class TranscodeProperties(
     val signingSecret: String = "",
     @field:NotBlank val storageDir: String = "",
     val sqlitePath: String = "",
-    @field:NotBlank val ffmpegPath: String,
-    @field:NotBlank val ffprobePath: String,
+    /** An ffmpeg installation: `bin/ffmpeg` and `bin/ffprobe`. The launch script sets it. */
+    val ffmpegHome: String = "",
     @field:Min(1) val maxFileBytes: Long,
     @field:DecimalMin("1.0") val diskReserveFactor: Double,
     @field:Min(8) @field:Max(512) val defaultAudioBitrateKbps: Int,
@@ -59,6 +59,12 @@ data class TranscodeProperties(
 
     val databasePath: Path
         get() = if (sqlitePath.isBlank()) storagePath.resolve("transcode.db") else Path.of(sqlitePath).toAbsolutePath()
+
+    val ffmpegHomePath: Path get() = Path.of(ffmpegHome).toAbsolutePath().normalize()
+
+    @get:AssertTrue(message = "FFMPEG_HOME is required: a directory with bin/ffmpeg and bin/ffprobe")
+    val isFfmpegHomeSet: Boolean
+        get() = ffmpegHome.isNotBlank()
 
     @get:AssertTrue(message = "SIGNING_SECRET is required and must be at least $MIN_SECRET_BYTES bytes long")
     val isSigningSecretValid: Boolean

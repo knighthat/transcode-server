@@ -20,7 +20,9 @@ class ConfigurationTest {
     @EnableConfigurationProperties(TranscodeProperties::class)
     class Binding
 
-    private val valid = mapOf("SIGNING_SECRET" to "x".repeat(32), "STORAGE_DIR" to "/tmp/unused")
+    private val valid = mapOf(
+        "SIGNING_SECRET" to "x".repeat(32), "STORAGE_DIR" to "/tmp/unused", "FFMPEG_HOME" to "/opt/ffmpeg",
+    )
 
     /** Returns the startup failure as one string, or `null` when the configuration is accepted. */
     private fun start(environment: Map<String, String>): String? {
@@ -73,6 +75,13 @@ class ConfigurationTest {
             assertTrue("DEFAULT_RETENTION_SECONDS" in failure.orEmpty()) { failure.orEmpty() }
         }
         assertNotNull(start(valid + mapOf("RETENTION_MIN_SECONDS" to "100", "RETENTION_MAX_SECONDS" to "50")))
+    }
+
+    @Test
+    fun `a missing ffmpeg home stops startup`() {
+        val failure = start(valid - "FFMPEG_HOME")
+
+        assertTrue("FFMPEG_HOME is required" in failure.orEmpty()) { failure.orEmpty() }
     }
 
     @Test

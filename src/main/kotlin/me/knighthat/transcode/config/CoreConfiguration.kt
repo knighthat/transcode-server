@@ -2,6 +2,7 @@ package me.knighthat.transcode.config
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import me.knighthat.transcode.media.FfmpegBinaries
 import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -16,6 +17,13 @@ class CoreConfiguration {
 
     @Bean
     fun clock(): Clock = Clock.systemUTC()
+
+    @Bean
+    fun ffmpegBinaries(properties: TranscodeProperties): FfmpegBinaries {
+        val binaries = FfmpegBinaries.of(properties.ffmpegHomePath)
+        LoggerFactory.getLogger(CoreConfiguration::class.java).info("Using ffmpeg in {}", properties.ffmpegHomePath)
+        return binaries
+    }
 
     @Bean
     fun encodingLayout(properties: TranscodeProperties): EncodingLayout {

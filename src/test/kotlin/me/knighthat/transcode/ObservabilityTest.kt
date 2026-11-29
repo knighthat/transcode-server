@@ -1,6 +1,7 @@
 package me.knighthat.transcode
 
 import me.knighthat.transcode.observability.StartupChecks
+import me.knighthat.transcode.media.FfmpegBinaries
 import me.knighthat.transcode.media.ProcessRunner
 import me.knighthat.transcode.support.FfmpegControl
 import me.knighthat.transcode.support.FfmpegControl.Stage
@@ -54,7 +55,9 @@ class ObservabilityTest : PipelineTest() {
     @Test
     fun `a missing ffprobe stops startup`() {
         assertThrows(Exception::class.java) {
-            StartupChecks(testProperties(ffprobePath = "/nonexistent/ffprobe"), ProcessRunner())
+            StartupChecks(
+                testProperties(), FfmpegBinaries("ffmpeg", "/nonexistent/ffprobe"), ProcessRunner(),
+            )
         }
     }
 }

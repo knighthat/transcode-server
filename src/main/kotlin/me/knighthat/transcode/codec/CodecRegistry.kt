@@ -1,6 +1,7 @@
 package me.knighthat.transcode.codec
 
 import me.knighthat.transcode.config.TranscodeProperties
+import me.knighthat.transcode.media.FfmpegBinaries
 import me.knighthat.transcode.media.OutputArguments
 import me.knighthat.transcode.media.ProcessRunner
 import me.knighthat.transcode.media.Rational
@@ -30,7 +31,11 @@ data class AudioEncoder(val encoder: String, val outputCodec: String)
  * tiny test encode: a listed encoder can still fail, for example when its library lacks a bit depth.
  */
 @Component
-class CodecRegistry(private val properties: TranscodeProperties, private val runner: ProcessRunner) {
+class CodecRegistry(
+    private val properties: TranscodeProperties,
+    private val binaries: FfmpegBinaries,
+    private val runner: ProcessRunner,
+) {
 
     final val video: Map<String, VideoEncoder>
     final val audio: Map<String, AudioEncoder>
@@ -118,7 +123,7 @@ class CodecRegistry(private val properties: TranscodeProperties, private val run
     private fun testEncode(directory: Path, arguments: List<String>): Boolean {
         val target = Files.createTempFile(directory, "test", ".mp4")
         val result = runner.run(
-            command = listOf(properties.ffmpegPath, "-nostdin", "-hide_banner", "-v", "error", "-y") + arguments +
+            command = listOf(binaries.ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-y") + arguments +
                 listOf("-f", "mp4", target.toString()),
             hardTimeout = Duration.ofSeconds(properties.ffprobeTimeoutSeconds),
         )
@@ -130,11 +135,11 @@ class CodecRegistry(private val properties: TranscodeProperties, private val run
     private fun query(vararg args: String): List<String> {
         val lines = mutableListOf<String>()
         val result = runner.run(
-            command = listOf(properties.ffmpegPath, "-nostdin", "-hide_banner") + args,
+            command = listOf(binaries.ffmpeg, "-nostdin", "-hide_banner") + args,
             hardTimeout = Duration.ofSeconds(properties.ffprobeTimeoutSeconds),
             onStdout = { lines.add(it) },
         )
-        check(result.succeeded) { "Cannot run ${properties.ffmpegPath}: ${result.stderrTail}" }
+        check(result.succeeded) { "Cannot run ${binaries.ffmpeg}: ${result.stderrTail}" }
         return lines
     }
 

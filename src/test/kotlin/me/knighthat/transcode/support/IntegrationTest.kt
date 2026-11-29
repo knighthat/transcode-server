@@ -209,7 +209,7 @@ abstract class IntegrationTest {
             registry.add("transcode.max-queue-size") { 3 }
             registry.add("transcode.concurrent-segments") { 2 }
             registry.add("transcode.threads-per-segment") { 2 }
-            registry.add("transcode.ffmpeg-path") { FfmpegControl.executable.toString() }
+            registry.add("transcode.ffmpeg-home") { FfmpegControl.home.toString() }
             registry.add("transcode.stall-timeout-seconds") { 8 }
             registry.add("transcode.benchmark-enabled") { false }
             // Tests sweep by hand, at the moment they choose.
