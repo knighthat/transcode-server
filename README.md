@@ -8,14 +8,14 @@ in parallel segments, or copied without re-encoding.
 
 ## Requirements
 
-- Java 21 or newer. **Prefer Java 24 or newer in production** (see [Known limitations](#known-limitations)).
-- Linux. The build provides ffmpeg for x86_64 with glibc 2.28 or newer, so none needs to be installed (see
-  [ffmpeg](#ffmpeg)).
+- Linux. The build provides a Java runtime and ffmpeg for x86_64, so neither needs to be installed on the
+  server (see [Java](#java) and [ffmpeg](#ffmpeg)). The ffmpeg needs glibc 2.28 or newer.
 - Local disk with room for roughly three times the size of every unfinished upload, plus finished outputs.
 
 ## Build and run
 
-Building needs `tar` with xz support and, the first time, access to github.com to download ffmpeg.
+Building needs JDK 21, `tar` with gzip and xz support and, the first time, access to github.com to download the
+Java runtime and ffmpeg.
 
 ```sh
 ./gradlew assemble
@@ -27,9 +27,10 @@ This lays out everything a server needs:
 build/start.sh                                  launch script
 build/transcode-server/transcode-server.jar     the service
 build/ffmpeg/                                   ffmpeg: bin/, lib/ and its license
+build/jre/                                      Java runtime
 ```
 
-Copy these three, keeping their relative places, and start the script:
+Copy these four, keeping their relative places, and start the script:
 
 ```sh
 export SIGNING_SECRET="$(openssl rand -base64 48)"   # keep it: changing it invalidates issued URLs
@@ -37,10 +38,23 @@ export STORAGE_DIR=/var/lib/transcode                # writable by the service u
 build/start.sh
 ```
 
-The script uses `java` from `JAVA_HOME` or the `PATH`, passes `JAVA_OPTS` to the JVM and its own arguments to
-the service.
+The script passes `JAVA_OPTS` to the JVM and its own arguments to the service.
 
-The service listens on port 8080. Run it as an unprivileged user: ffmpeg parses untrusted files.
+## Java
+
+The launch script runs `bin/java` of the directory named by `JAVA_HOME` and sets it to the `jre` directory next
+to itself, unless it is already set. **Many machines set `JAVA_HOME` globally; then that Java is used.** To use
+the pinned runtime there, unset it:
+
+```sh
+env -u JAVA_HOME build/start.sh
+JAVA_HOME=/opt/my-jdk build/start.sh    # another Java, 21 or newer
+```
+
+The pinned runtime is an [Eclipse Temurin](https://adoptium.net) 25 JRE for Linux x86_64, checked against its
+SHA-256. To change it, edit `jreRelease`, `jreBuild` and `jreSha256` in `build.gradle.kts`; it receives no
+updates otherwise. `-PjreArchive=/path/to/archive.tar.gz` builds without the download. Its license and notices
+are in `build/jre/legal`.
 
 ## ffmpeg
 
@@ -243,7 +257,7 @@ upgrade that leaves `ffmpeg -version` unchanged goes unnoticed; to measure again
   whitelist of `file`, a demuxer whitelist, and hard and stall timeouts. No client string becomes an argument:
   options come from fixed lists, and text taken from the uploaded file reaches ffmpeg in a metadata file.
 - A malicious file can still attack a decoder or exhaust memory. Contain the process.
-- Install the service so that its user cannot write to `start.sh`, the jar or `FFMPEG_HOME`.
+- Install the service so that its user cannot write to `start.sh`, the jar, `JAVA_HOME` or `FFMPEG_HOME`.
 
 ### Running in a container
 
@@ -255,8 +269,8 @@ SIGNING_SECRET="$(openssl rand -base64 48)" docker compose -f deploy/compose.yam
 system, no capabilities, CPU, memory and process limits, and **only an internal network, so it has no way out**.
 A small nginx proxy publishes the API on `127.0.0.1:8080` (`LISTEN_ADDRESS`) and hides the actuator endpoints.
 
-**The image and the compose file have not been built or run.** They use Debian and Java 25, while the tests ran
-on another distribution with Java 21. Run a few representative files through the container before relying on it.
+**The image and the compose file have not been built or run.** They use Debian, while the tests ran
+on another distribution. Run a few representative files through the container before relying on it.
 
 ## Tests
 
@@ -264,13 +278,13 @@ on another distribution with Java 21. Run a few representative files through the
 ./gradlew test
 ```
 
-The tests use the pinned ffmpeg. They need Linux x86_64, `/bin/sh` and loopback networking.
+The tests use the pinned Java runtime and ffmpeg. They need Linux x86_64, `/bin/sh` and loopback networking.
 
 ## Known limitations
 
-- **Java 21 and virtual threads:** a thread that blocks inside a `synchronized` block pins its carrier, and a
+- **Java 21 to 23 and virtual threads** (not the pinned runtime): a thread that blocks inside a `synchronized` block pins its carrier, and a
   burst of such blocks can deadlock the JVM. One case was found and removed during development. Java 24 and newer
-  do not pin in this situation.
+  do not pin in this situation, so prefer them if you set `JAVA_HOME` yourself.
 - A source with few safe keyframes (some open-GOP material) yields few, long segments, which limits parallelism.
 - Verification is strict: a damaged file whose frames cannot all be decoded fails instead of producing a
   slightly shorter output.

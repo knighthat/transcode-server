@@ -20,6 +20,14 @@ val ffmpegRelease = "autobuild-2026-11-28-13-45"
 val ffmpegBuild = "ffmpeg-n9.1-6-gb2efecda3d-linux64-gpl-shared-9.1"
 val ffmpegSha256 = "a207ab53b600655f9cd70580bc555adc6e7bcc8c32ac476599f6b7a926bfa928"
 
+/*
+ * The Java runtime that is put next to the server: an Eclipse Temurin JRE for linux x86_64. To change it, take the
+ * release tag, the file name and its SHA-256 from https://github.com/adoptium/temurin25-binaries/releases.
+ */
+val jreRelease = "jdk-25.0.5.1+2"
+val jreBuild = "OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2"
+val jreSha256 = "2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf"
+
 repositories {
     mavenCentral()
     exclusiveContent {
@@ -32,12 +40,24 @@ repositories {
         }
         filter { includeGroup("ffmpeg-builds") }
     }
+    exclusiveContent {
+        forRepository {
+            ivy {
+                url = uri("https://github.com/adoptium/temurin25-binaries/releases/download")
+                patternLayout { artifact("[revision]/[module].[ext]") }
+                metadataSources { artifact() }
+            }
+        }
+        filter { includeGroup("temurin") }
+    }
 }
 
 val ffmpegArchive = configurations.create("ffmpegArchive") { isTransitive = false }
+val jreArchive = configurations.create("jreArchive") { isTransitive = false }
 
 dependencies {
     ffmpegArchive("ffmpeg-builds:$ffmpegBuild:$ffmpegRelease@tar.xz")
+    jreArchive("temurin:$jreBuild:$jreRelease@tar.gz")
 
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
@@ -67,8 +87,8 @@ kotlin {
     }
 }
 
-/** Checks the downloaded archive and unpacks what the server needs of it into an FFMPEG_HOME. */
-abstract class UnpackFfmpeg : DefaultTask() {
+/** Checks a downloaded archive and unpacks it, without its top directory, into [output]. */
+abstract class UnpackArchive : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NONE)
     abstract val archive: ConfigurableFileCollection
@@ -92,25 +112,19 @@ abstract class UnpackFfmpeg : DefaultTask() {
         if (actual != sha256.get()) {
             throw GradleException("$source has SHA-256 $actual, expected ${sha256.get()}")
         }
-        val unpacked = temporaryDir.resolve("unpacked")
         val home = output.get().asFile
-        files.delete { delete(unpacked, home) }
-        unpacked.mkdirs()
-        exec.exec {
-            commandLine("tar", "-xJf", source.absolutePath, "-C", unpacked.absolutePath, "--strip-components=1")
-        }
+        files.delete { delete(home) }
+        install(source, home)
+    }
 
-        // Of the libraries only the names the loader asks for (libx.so.N) are needed, as regular files. The
-        // programs find them in ../lib.
-        val libraries = unpacked.resolve("lib").listFiles()!!.filter { it.name.matches(Regex("lib.+\\.so\\.\\d+")) }
-        val programs = listOf("bin/ffmpeg", "bin/ffprobe")
-        for (name in programs + "LICENSE.txt" + libraries.map { "lib/${it.name}" }) {
-            unpacked.resolve(name).copyTo(home.resolve(name))
+    protected open fun install(source: File, home: File) = extract(source, home)
+
+    /** tar keeps permissions and links, and recognises the compression itself. */
+    protected fun extract(source: File, target: File) {
+        target.mkdirs()
+        exec.exec {
+            commandLine("tar", "-xf", source.absolutePath, "-C", target.absolutePath, "--strip-components=1")
         }
-        programs.forEach {
-            check(home.resolve(it).setExecutable(true, false)) { "Cannot make $it executable" }
-        }
-        files.delete { delete(unpacked) }
     }
 
     private fun hash(file: File): String {
@@ -127,11 +141,33 @@ abstract class UnpackFfmpeg : DefaultTask() {
     }
 }
 
+/** Of ffmpeg's archive only what the server needs becomes its FFMPEG_HOME. */
+abstract class UnpackFfmpeg : UnpackArchive() {
+    override fun install(source: File, home: File) {
+        val unpacked = temporaryDir.resolve("unpacked")
+        files.delete { delete(unpacked) }
+        extract(source, unpacked)
+
+        // Of the libraries only the names the loader asks for (libx.so.N) are needed, as regular files. The
+        // programs find them in ../lib.
+        val libraries = unpacked.resolve("lib").listFiles()!!.filter { it.name.matches(Regex("lib.+\\.so\\.\\d+")) }
+        val programs = listOf("bin/ffmpeg", "bin/ffprobe")
+        for (name in programs + "LICENSE.txt" + libraries.map { "lib/${it.name}" }) {
+            unpacked.resolve(name).copyTo(home.resolve(name))
+        }
+        programs.forEach {
+            check(home.resolve(it).setExecutable(true, false)) { "Cannot make $it executable" }
+        }
+        files.delete { delete(unpacked) }
+    }
+}
+
 /*
  * `./gradlew assemble` lays out what a server needs:
  *   build/start.sh           launch script
  *   build/transcode-server/  the executable jar
  *   build/ffmpeg/            the pinned ffmpeg, the script's default FFMPEG_HOME
+ *   build/jre/               the pinned Java runtime, the script's default JAVA_HOME
  */
 val ffmpegHome = layout.buildDirectory.dir("ffmpeg")
 
@@ -141,6 +177,16 @@ val unpackFfmpeg = tasks.register<UnpackFfmpeg>("unpackFfmpeg") {
     if (local.isPresent) archive.from(local.get()) else archive.from(ffmpegArchive)
     sha256 = ffmpegSha256
     output = ffmpegHome
+}
+
+val jreHome = layout.buildDirectory.dir("jre")
+
+val unpackJre = tasks.register<UnpackArchive>("unpackJre") {
+    // -PjreArchive=<file>, like -PffmpegArchive.
+    val local = providers.gradleProperty("jreArchive")
+    if (local.isPresent) archive.from(local.get()) else archive.from(jreArchive)
+    sha256 = jreSha256
+    output = jreHome
 }
 
 val launchScript = tasks.register("launchScript") {
@@ -158,10 +204,12 @@ val launchScript = tasks.register("launchScript") {
 tasks.bootJar {
     destinationDirectory = layout.buildDirectory.dir("transcode-server")
     archiveFileName = "transcode-server.jar"
+    // The SQLite driver loads a native library, which Java 24 and newer warn about unless it is allowed.
+    manifest.attributes("Enable-Native-Access" to "ALL-UNNAMED")
 }
 
 tasks.assemble {
-    dependsOn(unpackFfmpeg, launchScript)
+    dependsOn(unpackFfmpeg, unpackJre, launchScript)
 }
 
 // One jar only: the executable one.
@@ -171,8 +219,11 @@ tasks.jar {
 
 tasks.test {
     useJUnitPlatform()
-    // The tests run the pinned ffmpeg.
-    dependsOn(unpackFfmpeg)
+    // The tests run what is shipped: on the pinned Java runtime, with the pinned ffmpeg.
+    dependsOn(unpackFfmpeg, unpackJre)
+    executable = jreHome.get().file("bin/java").asFile.absolutePath
+    // The jar's manifest allows this when the server runs; see bootJar.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
     systemProperty("transcode.test.ffmpeg-home", ffmpegHome.get().asFile.absolutePath)
     // A hung ffmpeg or socket must fail a test, not the whole build.
     systemProperty("junit.jupiter.execution.timeout.default", "3 m")
