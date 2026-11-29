@@ -25,6 +25,8 @@ class QueueService(
     }
 
     private fun remainingSeconds(job: Job): Double? {
+        // Encoding speeds say nothing about a remux, even one that has a preset because its video matched.
+        if (job.output.copiesVideo) return null
         val preset = job.output.preset ?: return null
         val width = job.width ?: return null
         val height = job.height ?: return null

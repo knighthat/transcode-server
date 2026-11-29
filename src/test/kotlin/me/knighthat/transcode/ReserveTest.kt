@@ -109,6 +109,11 @@ class ReserveTest : IntegrationTest() {
             Triple("copy with null crf", video("""{"codec":"copy","crf":null}"""), "crf must be absent"),
             Triple("bad audio codec", reservationBody(audio = """{"codec":"mp3"}"""), "audio.codec must be one"),
             Triple("audio options", reservationBody(audio = """{"codec":"aac","bitrate":1}"""), "Unknown field"),
+            Triple(
+                "force not a boolean",
+                reservationBody().replace("\"drop\"", "\"drop\",\"force\":\"yes\""),
+                "output.force must be true or false",
+            ),
             Triple("bad other_streams", reservationBody(otherStreams = "all"), "\"drop\" or \"keep\""),
             Triple("retention low", reservationBody(retention = 3599), "between 3600 and 604800"),
             Triple("retention high", reservationBody(retention = 604_801), "between 3600 and 604800"),

@@ -24,10 +24,10 @@ class JobRepository(private val db: Database) {
         it.sql(
             """
             INSERT INTO jobs (id, status, created_at, size, sha256, container, video_codec, preset, crf, audio_codec,
-                              audio_bitrate_kbps, other_streams, retention_seconds, upload_expires_at,
-                              received_bytes, reserved_bytes)
+                              audio_bitrate_kbps, other_streams, force_encode, retention_seconds,
+                              upload_expires_at, received_bytes, reserved_bytes)
             VALUES (:id, :status, :createdAt, :size, :sha256, :container, :videoCodec, :preset, :crf, :audioCodec,
-                    :audioBitrate, :otherStreams, :retention, :uploadExpires, :received, :reserved)
+                    :audioBitrate, :otherStreams, :force, :retention, :uploadExpires, :received, :reserved)
             """,
         )
             .param("id", job.id.toString())
@@ -42,6 +42,7 @@ class JobRepository(private val db: Database) {
             .param("audioCodec", job.output.audioCodec)
             .param("audioBitrate", job.output.audioBitrateKbps)
             .param("otherStreams", job.output.otherStreams.name)
+            .param("force", job.output.force)
             .param("retention", job.retentionSeconds)
             .param("uploadExpires", job.uploadExpiresAt.epochSecond)
             .param("received", job.receivedBytes)
@@ -102,6 +103,10 @@ class JobRepository(private val db: Database) {
             .param("to", to.name).param("from", from.name).param("id", id.toString()).update() == 1
     }
 
+    fun markVideoMatches(id: UUID) = db.write {
+        it.sql("UPDATE jobs SET video_matches = 1 WHERE id = ?").param(id.toString()).update()
+    }
+
     /** `false` if the job is gone or already over. */
     fun markFailed(id: UUID, code: ErrorCode, message: String, errorLog: String?): Boolean = db.write {
         it.sql(
@@ -159,7 +164,8 @@ class JobRepository(private val db: Database) {
     fun claimNextQueued(): Job? = db.write {
         it.sql(
             """
-            UPDATE jobs SET status = CASE WHEN video_codec = 'copy' THEN 'MERGING' ELSE 'SPLITTING' END
+            UPDATE jobs SET status = CASE WHEN video_codec = 'copy' OR video_matches = 1 THEN 'MERGING'
+                                          ELSE 'SPLITTING' END
             WHERE id = (SELECT id FROM jobs WHERE status = 'QUEUED' ORDER BY upload_completed_at, rowid LIMIT 1)
             RETURNING *
             """,
@@ -210,6 +216,8 @@ class JobRepository(private val db: Database) {
             audioCodec = rs.getString("audio_codec"),
             audioBitrateKbps = rs.getInt("audio_bitrate_kbps"),
             otherStreams = OtherStreams.valueOf(rs.getString("other_streams")),
+            force = rs.getBoolean("force_encode"),
+            videoMatches = rs.getBoolean("video_matches"),
         ),
         retentionSeconds = rs.getLong("retention_seconds"),
         uploadExpiresAt = Instant.ofEpochSecond(rs.getLong("upload_expires_at")),

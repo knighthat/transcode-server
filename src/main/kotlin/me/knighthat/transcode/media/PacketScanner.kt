@@ -30,7 +30,12 @@ data class Extent(val startMicros: Long, val endMicros: Long) {
     val durationMicros: Long get() = endMicros - startMicros
 }
 
-class PacketScan(val video: VideoPackets, val extents: Map<Int, Extent>)
+class PacketScan(
+    val video: VideoPackets,
+    val extents: Map<Int, Extent>,
+    /** Per stream, how long the packets last that are decoded but not shown or heard. */
+    val hiddenMicros: Map<Int, Long> = emptyMap(),
+)
 
 /** Reads every packet header of a file in one ffprobe pass; nothing is decoded. */
 @Component
@@ -50,6 +55,7 @@ class PacketScanner(private val ffprobe: Ffprobe, private val properties: Transc
         val discard = StringBuilder()
         var untimed = 0
         val extents = HashMap<Int, Extent>()
+        val hidden = HashMap<Int, Long>()
 
         val result = ffprobe.run(
             file,
@@ -83,6 +89,10 @@ class PacketScanner(private val ffprobe: Ffprobe, private val properties: Transc
             }
             val base = timeBases[stream]
             val start = time
+            if (base != null && 'D' in flags) {
+                val micros = (duration.toDouble() * base.numerator / base.denominator * 1e6).toLong()
+                hidden.merge(stream, micros, Long::plus)
+            }
             if (base != null && start != null && 'D' !in flags) {
                 val from = (start.toDouble() * base.numerator / base.denominator * 1e6).toLong()
                 val to = ((start + duration).toDouble() * base.numerator / base.denominator * 1e6).toLong()
@@ -102,6 +112,7 @@ class PacketScanner(private val ffprobe: Ffprobe, private val properties: Transc
                 untimed,
             ),
             extents,
+            hidden,
         )
     }
 

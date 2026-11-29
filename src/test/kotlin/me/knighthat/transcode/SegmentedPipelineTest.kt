@@ -193,9 +193,10 @@ class SegmentedPipelineTest : PipelineTest() {
     ) {
         val source = variableFrameRate()
 
-        val job = finish(
-            submit(source, container, """{"codec":"$encoder","preset":"$preset","crf":$crf}""", """{"codec":"aac"}"""),
-        )
+        val video = """{"codec":"$encoder","preset":"$preset","crf":$crf}"""
+
+        // Forced: the source is H.264 with AAC, which would otherwise be copied.
+        val job = finish(submit(source, container, video, """{"codec":"aac"}""", force = true))
 
         assertEquals(listOf("video/$codec", "audio/aac"), streams(job.file))
         assertSameTiming(source, job.file)
@@ -212,7 +213,9 @@ class SegmentedPipelineTest : PipelineTest() {
             "-c:v", "libx264", "-pix_fmt", "yuv420p10le", "-g", "30",
         )
 
-        val job = finish(submit(source, "mkv", """{"codec":"$encoder","preset":"$preset","crf":30}"""))
+        val video = """{"codec":"$encoder","preset":"$preset","crf":30}"""
+
+        val job = finish(submit(source, "mkv", video, force = true))
 
         assertEquals("yuv420p10le", inspect(job.file)["streams"][0]["pix_fmt"].asString())
         assertSameTiming(source, job.file)

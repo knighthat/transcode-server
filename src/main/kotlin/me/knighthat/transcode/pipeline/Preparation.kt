@@ -45,14 +45,15 @@ class Preparation(
         }
         try {
             val info = ffprobe.probe(file)
-            val plan = planner.plan(info, job.output)
-            val scan = scanner.scan(file, info, plan.videoIndex, cancellation = cancellation)
+            val planned = planner.plan(info, job.output)
+            val scan = scanner.scan(file, info, planned.videoIndex, cancellation = cancellation)
             if (cancellation.isCancelled) throw PipelineInterrupted()
             if (scan.video.count == 0 || scan.video.untimed > 0) {
                 throw PipelineFailure(
                     ErrorCode.UNSUPPORTED_INPUT, "Not every video frame of the input has a timestamp.",
                 )
             }
+            val plan = planner.encodeTrimmed(planned, job.output, scan.hiddenMicros)
             return PreparedSource(file, info, plan, scan, Expectation.of(plan, scan))
         } catch (e: ProbeException) {
             if (cancellation.isCancelled) throw PipelineInterrupted()

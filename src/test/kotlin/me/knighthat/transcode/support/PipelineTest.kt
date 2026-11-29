@@ -21,9 +21,10 @@ abstract class PipelineTest : IntegrationTest() {
         video: String = """{"codec":"copy"}""",
         audio: String = """{"codec":"copy"}""",
         otherStreams: String = "drop",
+        force: Boolean? = null,
     ): UUID {
         val content = Files.readAllBytes(source)
-        val reservation = reserveFile(content, container, video, audio, otherStreams)
+        val reservation = reserveFile(content, container, video, audio, otherStreams, force = force)
         assertEquals(200, patch(reservation.uploadUrl, 0, content).statusCode())
         runner.resume()
         return reservation.id

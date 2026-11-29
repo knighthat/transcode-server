@@ -143,8 +143,10 @@ abstract class IntegrationTest {
         audio: String = """{"codec":"aac"}""",
         otherStreams: String = "drop",
         retention: Long? = null,
+        force: Boolean? = null,
     ): String = """{"file":{"size":$size,"sha256":"$sha256"},"output":{"container":"$container","video":$video,""" +
-        """"audio":$audio,"other_streams":"$otherStreams"}""" +
+        """"audio":$audio,"other_streams":"$otherStreams"""" +
+        (force?.let { ""","force":$it""" } ?: "") + "}" +
         (retention?.let { ""","retention":$it""" } ?: "") + "}"
 
     class Reservation(val id: UUID, val uploadUrl: String, val json: JsonNode)
@@ -158,10 +160,11 @@ abstract class IntegrationTest {
         retention: Long? = null,
         sha256: String = sha256(content),
         size: Long = content.size.toLong(),
+        force: Boolean? = null,
     ): Reservation {
         val response = postJson(
             "/v1/transcodes",
-            reservationBody(size, sha256, container, video, audio, otherStreams, retention),
+            reservationBody(size, sha256, container, video, audio, otherStreams, retention, force),
         )
         check(response.statusCode() == 201) { String(response.body()) }
         val json = response.json()

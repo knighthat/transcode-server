@@ -3,6 +3,7 @@ package me.knighthat.transcode.media
 import me.knighthat.transcode.codec.CodecRegistry
 import me.knighthat.transcode.codec.Container
 import me.knighthat.transcode.codec.ContainerMatrix
+import me.knighthat.transcode.config.TranscodeProperties
 import me.knighthat.transcode.job.ErrorCode
 import me.knighthat.transcode.job.OtherStreams
 import me.knighthat.transcode.job.OutputSpec
@@ -11,7 +12,7 @@ import org.springframework.stereotype.Component
 
 /** Decides, stream by stream, what happens to the input. Never drops anything that was asked to be kept. */
 @Component
-class Planner(private val registry: CodecRegistry) {
+class Planner(private val registry: CodecRegistry, private val properties: TranscodeProperties) {
 
     fun plan(info: MediaInfo, output: OutputSpec): Plan {
         val video = info.mainVideo ?: unsupported("The input has no video stream.")
@@ -65,6 +66,22 @@ class Planner(private val registry: CodecRegistry) {
         )
     }
 
+    /**
+     * Gives up copying a matching audio stream of which an edit list hides more than the verifier tolerates: a
+     * copy can lose the edit list and make that part audible. The encoder priming that ordinary files hide is
+     * far shorter. A copy that the client asked for stays a copy.
+     */
+    fun encodeTrimmed(plan: Plan, output: OutputSpec, hiddenMicros: Map<Int, Long>): Plan {
+        if (output.audioCodec == "copy") return plan
+        val encoder = registry.audio.getValue(output.audioCodec).encoder
+        return plan.copy(
+            streams = plan.streams.map {
+                val trimmed = (hiddenMicros[it.sourceIndex] ?: 0) > properties.durationToleranceMs * 1000
+                if (it.kind == StreamKind.AUDIO && trimmed) it.copy(target = encoder) else it
+            },
+        )
+    }
+
     private fun audio(stream: StreamInfo, output: OutputSpec): PlannedStream {
         val target = if (output.audioCodec == "copy") {
             if (!ContainerMatrix.acceptsAudio(output.container, stream.codec)) {
@@ -72,7 +89,10 @@ class Planner(private val registry: CodecRegistry) {
             }
             "copy"
         } else {
-            registry.audio[output.audioCodec]?.encoder ?: unsupported("${output.audioCodec} is not available.")
+            val encoder = registry.audio[output.audioCodec]
+                ?: unsupported("${output.audioCodec} is not available.")
+            // Decided per stream: one track may already match while another does not.
+            if (!output.force && stream.codec == encoder.outputCodec) "copy" else encoder.encoder
         }
         val tags = if (output.otherStreams == OtherStreams.KEEP) MetadataFile.streamTags(stream) else emptyMap()
         return PlannedStream(stream.index, StreamKind.AUDIO, stream.codec, target, tags)

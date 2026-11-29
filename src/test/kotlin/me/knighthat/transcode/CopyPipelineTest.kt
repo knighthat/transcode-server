@@ -111,7 +111,8 @@ class CopyPipelineTest : PipelineTest() {
     @Test
     fun `video copy with re-encoded audio`() {
         listOf("aac" to "aac", "libopus" to "opus").forEach { (encoder, codec) ->
-            val job = finish(submit(TestMedia.simple(), "mkv", audio = """{"codec":"$encoder"}"""))
+            val audio = """{"codec":"$encoder"}"""
+            val job = finish(submit(TestMedia.simple(), "mkv", audio = audio, force = true))
 
             assertEquals(listOf("video/h264", "audio/$codec"), streams(job.file))
         }

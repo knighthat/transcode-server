@@ -43,8 +43,12 @@ data class OutputSpec(
     val audioCodec: String,
     val audioBitrateKbps: Int,
     val otherStreams: OtherStreams,
+    /** Encode even the streams that are already in the requested codec, instead of copying them. */
+    val force: Boolean = false,
+    /** Set at verification: the video is already in the requested codec and [force] is off. */
+    val videoMatches: Boolean = false,
 ) {
-    val copiesVideo: Boolean get() = videoCodec == "copy"
+    val copiesVideo: Boolean get() = videoCodec == "copy" || videoMatches
 }
 
 data class Job(

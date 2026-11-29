@@ -1,11 +1,17 @@
 package me.knighthat.transcode.upload
 
 import jakarta.annotation.PreDestroy
+import me.knighthat.transcode.codec.CodecRegistry
 import me.knighthat.transcode.config.TranscodeProperties
+import me.knighthat.transcode.job.Database
 import me.knighthat.transcode.job.ErrorCode
+import me.knighthat.transcode.job.Job
 import me.knighthat.transcode.job.JobLifecycle
 import me.knighthat.transcode.job.JobRepository
 import me.knighthat.transcode.job.JobStatus
+import me.knighthat.transcode.media.Ffprobe
+import me.knighthat.transcode.media.PacketScanner
+import me.knighthat.transcode.media.ProbeException
 import me.knighthat.transcode.storage.Storage
 import org.slf4j.LoggerFactory
 import org.springframework.context.ApplicationEventPublisher
@@ -25,10 +31,17 @@ import java.util.concurrent.TimeUnit
 /** A job passed verification and is waiting for its turn. */
 data class JobQueued(val jobId: UUID)
 
-/** Checks size and SHA-256 of complete uploads on a small executor of its own. */
+/**
+ * Checks size and SHA-256 of complete uploads on a small executor of its own, then decides whether the video
+ * needs encoding at all.
+ */
 @Service
 class VerificationService(
+    private val db: Database,
     private val jobs: JobRepository,
+    private val registry: CodecRegistry,
+    private val ffprobe: Ffprobe,
+    private val scanner: PacketScanner,
     private val lifecycle: JobLifecycle,
     private val storage: Storage,
     private val events: ApplicationEventPublisher,
@@ -67,9 +80,31 @@ class VerificationService(
             lifecycle.fail(id, ErrorCode.HASH_MISMATCH, "The SHA-256 of the upload differs from the declared one.")
             return
         }
-        if (jobs.transition(id, JobStatus.VERIFYING, JobStatus.QUEUED)) {
+        val matches = videoMatches(job, file)
+        // One transaction: the runner must never see the job queued before it knows how to process it.
+        val queued = db.write {
+            if (matches) jobs.markVideoMatches(id)
+            jobs.transition(id, JobStatus.VERIFYING, JobStatus.QUEUED)
+        }
+        if (queued) {
             log.atInfo().addKeyValue("jobId", id).log("Upload verified")
+            if (matches) log.atInfo().addKeyValue("jobId", id).log("Video is already in the requested codec")
             events.publishEvent(JobQueued(id))
+        }
+    }
+
+    /** Whether the video can be copied because it already is what the requested encoder would produce. */
+    private fun videoMatches(job: Job, file: Path): Boolean {
+        if (job.output.force || job.output.copiesVideo) return false
+        val wanted = registry.video[job.output.videoCodec]?.outputCodec ?: return false
+        return try {
+            val info = ffprobe.probe(file)
+            val video = info.mainVideo?.takeIf { it.codec == wanted } ?: return false
+            // Frames an edit list hides could show up in a copy; an encode leaves them out.
+            scanner.scan(file, info, video.index).video.discard.none { it }
+        } catch (e: ProbeException) {
+            // The job is queued all the same: the pipeline probes again and reports what is wrong.
+            false
         }
     }
 

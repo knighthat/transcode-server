@@ -58,7 +58,7 @@ class ReserveRequestParser(
     }
 
     private fun parseOutput(node: JsonNode): OutputSpec {
-        val output = obj(node, "output", setOf("container", "video", "audio", "other_streams"))
+        val output = obj(node, "output", setOf("container", "video", "audio", "other_streams", "force"))
 
         val containerName = string(output.need("output.container", "container"), "output.container")
         val container = Container.fromWire(containerName)
@@ -101,7 +101,11 @@ class ReserveRequestParser(
         val other = OtherStreams.entries.find { it.wireName == otherName }
             ?: fail("output.other_streams must be \"drop\" or \"keep\".")
 
-        return OutputSpec(container, videoCodec, preset, crf, audioCodec, properties.defaultAudioBitrateKbps, other)
+        val force = output.get("force")?.let { boolean(it, "output.force") } ?: false
+
+        return OutputSpec(
+            container, videoCodec, preset, crf, audioCodec, properties.defaultAudioBitrateKbps, other, force,
+        )
     }
 
     private fun obj(node: JsonNode?, path: String, allowed: Set<String>): JsonNode {
@@ -121,6 +125,9 @@ class ReserveRequestParser(
 
     private fun integer(node: JsonNode, path: String): Long =
         if (node.isIntegralNumber && node.canConvertToLong()) node.longValue() else fail("$path must be an integer.")
+
+    private fun boolean(node: JsonNode, path: String): Boolean =
+        if (node.isBoolean) node.booleanValue() else fail("$path must be true or false.")
 
     private fun fail(detail: String): Nothing = throw ApiException.badRequest(detail)
 

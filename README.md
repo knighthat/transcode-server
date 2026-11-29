@@ -98,7 +98,8 @@ curl -i -X POST http://localhost:8080/v1/transcodes -H 'Content-Type: applicatio
     \"container\": \"mp4\",
     \"video\": { \"codec\": \"libx265\", \"preset\": \"slow\", \"crf\": 23 },
     \"audio\": { \"codec\": \"aac\" },
-    \"other_streams\": \"drop\"
+    \"other_streams\": \"drop\",
+    \"force\": false
   },
   \"retention\": 86400
 }"
@@ -127,12 +128,13 @@ curl -C - -o output.mp4 "$DOWNLOAD_URL"
 | `POST /v1/transcodes` | reserve a job: `201`, `Location`, `upload_url`, `expires` |
 | `HEAD {upload_url}` | `Upload-Offset` and `Upload-Length` |
 | `PATCH {upload_url}` | append bytes: `204`, or `200` with queue position and ETA when complete |
-| `GET /v1/transcodes/{id}` | status, progress, ETA, segments, `expires`, `download_url`, `error` |
+| `GET /v1/transcodes/{id}` | status, progress, ETA, segments, `video_copied`, `expires`, `download_url`, `error` |
 | `GET {download_url}` | the result; `Range`, `If-Range`, `If-None-Match` and `HEAD` are supported |
 
 Errors are RFC 9457 problem documents. Statuses:
 `RESERVED → UPLOADING → VERIFYING → QUEUED → SPLITTING → TRANSCODING → MERGING → FINISHED`, with `FAILED` and
-`EXPIRED` as side exits. A video copy goes from `QUEUED` straight to `MERGING`.
+`EXPIRED` as side exits. A video copy goes from `QUEUED` straight to `MERGING`,
+whether it was requested or the video [already matched](#streams-that-already-match).
 
 `expires` is the upload deadline in `RESERVED`, `UPLOADING` and `EXPIRED`, the download deadline in `FINISHED`,
 and `null` otherwise.
@@ -169,6 +171,23 @@ preset and the CRF limits. Whatever fails is not offered. Ask `GET /v1/capabilit
 | `libvpx-vp9` | `0` (slowest) to `5`: `-cpu-used` at the `good` deadline | 15 to 50 | `mkv` |
 
 CRF values of different encoders are not comparable. Hardware encoders are not supported.
+
+### Streams that already match
+
+A stream that is already in the requested codec is copied instead of encoded, for example HEVC video when
+`libx265` is requested. Video is decided when the upload is verified, audio for each stream on its own. A copy
+keeps the source's bit rate and quality: `preset`, `crf` and the audio bit rate do not apply to it. The status
+shows `video_copied`.
+
+A stream that an edit list cuts, as in a file trimmed without re-encoding, is encoded even if its codec matches,
+because a copy could bring the hidden part back. For video that means any hidden frame, for audio more than
+`DURATION_TOLERANCE_MS`; the priming at the start of ordinary AAC audio is shorter.
+
+To encode everything as requested, for example to make a large HEVC file smaller, add `"force": true` to
+`output`. It is optional and `false` by default.
+
+The upload's answer is sent while the file is still being verified, so its `eta_seconds` can assume an encode
+that will not happen. A video copy has no ETA.
 
 ### Choosing `keep`
 
