@@ -40,6 +40,11 @@ build/start.sh
 
 The script passes `JAVA_OPTS` to the JVM and its own arguments to the service.
 
+Instead of exporting variables, copy [.env.example](.env.example) to `.env` next to the script
+(`build/.env`), or name another file with `ENV_FILE`. It holds one `NAME=value` per line, taken literally, so
+without quotes. Variables already set in the environment win. Make the file readable by the service user only.
+`./gradlew clean` deletes `build/`, including a `.env` kept there.
+
 ## Java
 
 The launch script runs `bin/java` of the directory named by `JAVA_HOME` and sets it to the `jre` directory next
