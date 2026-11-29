@@ -11,6 +11,8 @@ import me.knighthat.transcode.support.TestMedia
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import org.springframework.beans.factory.annotation.Autowired
 import java.net.Socket
 import java.nio.file.Files
@@ -172,6 +174,48 @@ class SegmentedPipelineTest : PipelineTest() {
         assertEquals(1, settings.size) { settings.joinToString("\n") }
         assertTrue("pools=2:fps=" in settings.single())
         assertTrue(commands.all { "-fps_mode passthrough" in it && "-threads 2" in it })
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        "libx264, medium, 28, mp4, h264",
+        "libx264, medium, 28, mkv, h264",
+        "libsvtav1, 8, 35, mp4, av1",
+        "libsvtav1, 8, 35, mkv, av1",
+        "libvpx-vp9, 4, 35, mkv, vp9",
+    )
+    fun `every other encoder keeps each frame and its timing across segments`(
+        encoder: String,
+        preset: String,
+        crf: Int,
+        container: String,
+        codec: String,
+    ) {
+        val source = variableFrameRate()
+
+        val job = finish(
+            submit(source, container, """{"codec":"$encoder","preset":"$preset","crf":$crf}""", """{"codec":"aac"}"""),
+        )
+
+        assertEquals(listOf("video/$codec", "audio/aac"), streams(job.file))
+        assertSameTiming(source, job.file)
+        assertSamePictures(source, job.file)
+        assertEquals(frameTimes(source).size, decodedFrames(job.file))
+        assertTrue(job.status["segments"]["total"].asInt() >= 4)
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource("libx264, fast", "libsvtav1, 8", "libvpx-vp9, 4")
+    fun `ten bit video stays ten bit with the other encoders`(encoder: String, preset: String) {
+        val source = TestMedia.build(
+            "tenbit.mkv", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=30:duration=4",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p10le", "-g", "30",
+        )
+
+        val job = finish(submit(source, "mkv", """{"codec":"$encoder","preset":"$preset","crf":30}"""))
+
+        assertEquals("yuv420p10le", inspect(job.file)["streams"][0]["pix_fmt"].asString())
+        assertSameTiming(source, job.file)
     }
 
     @Test

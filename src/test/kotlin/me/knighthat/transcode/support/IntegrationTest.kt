@@ -106,7 +106,14 @@ abstract class IntegrationTest {
         runner.pause()
         clock.reset()
         disk.usable.set(FakeDiskSpace.PLENTY)
-        db.write { it.sql("DELETE FROM jobs").update() }
+        db.write {
+            it.sql("DELETE FROM jobs").update()
+            // Fixed speeds in place of the startup benchmark, which the tests turn off.
+            it.sql("DELETE FROM throughput").update()
+            listOf("720p" to 30.0, "1080p" to 15.0, "2160p" to 4.0).forEach { (resolution, fps) ->
+                it.sql("INSERT INTO throughput VALUES ('libx265', 'fast', ?, ?, 0)").params(resolution, fps).update()
+            }
+        }
     }
 
     protected fun url(path: String): URI =
@@ -204,6 +211,7 @@ abstract class IntegrationTest {
             registry.add("transcode.threads-per-segment") { 2 }
             registry.add("transcode.ffmpeg-path") { FfmpegControl.executable.toString() }
             registry.add("transcode.stall-timeout-seconds") { 8 }
+            registry.add("transcode.benchmark-enabled") { false }
             // Tests sweep by hand, at the moment they choose.
             registry.add("transcode.sweep-interval-seconds") { 86_400 }
         }

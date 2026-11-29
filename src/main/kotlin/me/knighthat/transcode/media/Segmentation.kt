@@ -92,7 +92,7 @@ object Segmentation {
 
     /**
      * One frame rate for all segments of a job, taken from the packets (containers do not always know it).
-     * It only informs x265's rate control; the timestamps of the frames are passed through unchanged.
+     * It only informs the encoder's rate control; the timestamps of the frames are passed through unchanged.
      */
     fun nominalFrameRate(video: VideoPackets): Rational {
         val frames = video.count

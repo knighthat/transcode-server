@@ -59,6 +59,7 @@ class RestartTest {
                 "PORT" to port.toString(), "SIGNING_SECRET" to IntegrationTest.SECRET,
                 "STORAGE_DIR" to storage.toString(), "FFMPEG_PATH" to FfmpegControl.executable.toString(),
                 "SEGMENT_SECONDS" to "2", "CONCURRENT_SEGMENTS" to "2", "THREADS_PER_SEGMENT" to "2",
+                "BENCHMARK_ENABLED" to "false",
             ),
         )
         val log = storage.resolve("server.log").toFile()

@@ -39,8 +39,8 @@ transcode:
   retention-min-seconds: ${RETENTION_MIN_SECONDS:3600}
   retention-max-seconds: ${RETENTION_MAX_SECONDS:604800}
   segment-seconds: ${SEGMENT_SECONDS:180}
-  concurrent-segments: ${CONCURRENT_SEGMENTS:4}
-  threads-per-segment: ${THREADS_PER_SEGMENT:4}
+  concurrent-segments: ${CONCURRENT_SEGMENTS:0}
+  threads-per-segment: ${THREADS_PER_SEGMENT:0}
   signing-secret: ${SIGNING_SECRET:}
   storage-dir: ${STORAGE_DIR:}
   sqlite-path: ${SQLITE_PATH:}
@@ -55,6 +55,14 @@ transcode:
   sweep-interval-seconds: ${SWEEP_INTERVAL_SECONDS:60}
   x265-crf-min: ${X265_CRF_MIN:18}
   x265-crf-max: ${X265_CRF_MAX:35}
+  x264-crf-min: ${X264_CRF_MIN:18}
+  x264-crf-max: ${X264_CRF_MAX:35}
+  svt-av1-crf-min: ${SVTAV1_CRF_MIN:18}
+  svt-av1-crf-max: ${SVTAV1_CRF_MAX:50}
+  vp9-crf-min: ${VP9_CRF_MIN:15}
+  vp9-crf-max: ${VP9_CRF_MAX:50}
+  benchmark-enabled: ${BENCHMARK_ENABLED:true}
+  benchmark-timeout-seconds: ${BENCHMARK_TIMEOUT_SECONDS:120}
   input-formats: ${INPUT_FORMATS:mov,matroska,mpegts}
   ffmpeg-timeout-seconds: ${FFMPEG_TIMEOUT_SECONDS:86400}
   ffprobe-timeout-seconds: ${FFPROBE_TIMEOUT_SECONDS:120}

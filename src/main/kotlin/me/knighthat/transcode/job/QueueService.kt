@@ -1,5 +1,6 @@
 package me.knighthat.transcode.job
 
+import me.knighthat.transcode.config.EncodingLayout
 import me.knighthat.transcode.config.TranscodeProperties
 import org.springframework.stereotype.Service
 
@@ -15,6 +16,7 @@ class QueueService(
     private val throughput: ThroughputRepository,
     private val segments: SegmentRepository,
     private val properties: TranscodeProperties,
+    private val layout: EncodingLayout,
 ) {
     fun view(job: Job): QueueView {
         if (job.status !in JobStatus.PENDING_WORK) return QueueView.NONE
@@ -32,12 +34,12 @@ class QueueService(
         val split = segments.summary(job.id)
         if (split != null) {
             if (split.remainingSegments == 0) return 0.0
-            val parallel = minOf(split.remainingSegments, properties.concurrentSegments)
+            val parallel = minOf(split.remainingSegments, layout.concurrentSegments)
             return Eta.encodeSeconds(split.remainingFrames, fps, parallel)
         }
         val frames = job.estimatedFrames ?: return null
         val parallel = Eta.expectedParallelism(
-            job.estimatedDurationSeconds, properties.segmentSeconds, properties.concurrentSegments,
+            job.estimatedDurationSeconds, properties.segmentSeconds, layout.concurrentSegments,
         )
         return Eta.encodeSeconds(frames, fps, parallel)
     }

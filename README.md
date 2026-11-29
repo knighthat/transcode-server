@@ -1,16 +1,17 @@
 # transcode-server
 
 A single-node HTTP service that transcodes media files with ffmpeg. A client reserves a job, uploads the file
-resumably, polls the status and downloads the result. Video is encoded with libx265 in parallel segments, or
-copied without re-encoding.
+resumably, polls the status and downloads the result. Video is encoded with libx265, libx264, SVT-AV1 or VP9
+in parallel segments, or copied without re-encoding.
 
 **It has no authentication. Run it on a private network only.**
 
 ## Requirements
 
 - Java 21 or newer. **Prefer Java 24 or newer in production** (see [Known limitations](#known-limitations)).
-- ffmpeg and ffprobe with libx265, and libopus if Opus output is wanted. Developed and tested with ffmpeg 9.1;
-  older versions are untested.
+- ffmpeg and ffprobe. The encoders it has among libx265, libx264, libsvtav1, libvpx-vp9, aac and libopus are
+  offered (see [What a server supports](#what-a-server-supports)). Developed and tested with ffmpeg 9.1; older
+  versions are untested.
 - Local disk with room for roughly three times the size of every unfinished upload, plus finished outputs.
 
 ## Build and run
@@ -63,6 +64,7 @@ curl -C - -o output.mp4 "$DOWNLOAD_URL"
 
 | method and path | purpose |
 |---|---|
+| `GET /v1/capabilities` | containers, and the codecs, presets, CRF ranges and pixel formats this server offers |
 | `POST /v1/transcodes` | reserve a job: `201`, `Location`, `upload_url`, `expires` |
 | `HEAD {upload_url}` | `Upload-Offset` and `Upload-Length` |
 | `PATCH {upload_url}` | append bytes: `204`, or `200` with queue position and ETA when complete |
@@ -95,6 +97,20 @@ and `null` otherwise.
 | `TIMEOUT` | a process stalled or exceeded its time limit |
 | `INTERNAL` | a fault in the service; details are in the log and the job row |
 
+### What a server supports
+
+At every start, each encoder that ffmpeg lists is proven with tiny test encodes: every pixel format, every
+preset and the CRF limits. Whatever fails is not offered. Ask `GET /v1/capabilities` for the result.
+
+| `codec` | `preset` | default `crf` range | containers |
+|---|---|---|---|
+| `libx265` | `ultrafast` to `veryslow` | 18 to 35 | `mp4`, `mkv` |
+| `libx264` | `ultrafast` to `veryslow` | 18 to 35 | `mp4`, `mkv` |
+| `libsvtav1` | `2` (slowest) to `9` | 18 to 50 | `mp4`, `mkv` |
+| `libvpx-vp9` | `0` (slowest) to `5`: `-cpu-used` at the `good` deadline | 15 to 50 | `mkv` |
+
+CRF values of different encoders are not comparable. Hardware encoders are not supported.
+
 ### Choosing `keep`
 
 | source has | `mp4` | `mkv` |
@@ -125,15 +141,20 @@ Environment variables. Invalid values stop startup.
 | `DISK_RESERVE_FACTOR` | 3.0 | disk reserved per job, as a multiple of the upload size (at least 1) |
 | `DEFAULT_AUDIO_BITRATE_KBPS` | 192 | bit rate of each encoded audio stream |
 | `SEGMENT_SECONDS` | 180 | target segment length |
-| `CONCURRENT_SEGMENTS` | 4 | segments encoded at once |
-| `THREADS_PER_SEGMENT` | 4 | x265 threads per segment |
+| `CONCURRENT_SEGMENTS` | 0 (automatic) | segments encoded at once |
+| `THREADS_PER_SEGMENT` | 0 (automatic) | encoder threads per segment |
+| `BENCHMARK_ENABLED` | `true` | measure encoding speed at startup when the setup has changed |
+| `BENCHMARK_TIMEOUT_SECONDS` | 120 | limit for one benchmark encode; a preset that exceeds it gets no estimate |
 | `SEGMENT_MAX_ATTEMPTS` | 3 | attempts before a segment fails the job |
 | `STALL_TIMEOUT_SECONDS` | 600 | kill ffmpeg after this long without progress |
 | `FFMPEG_TIMEOUT_SECONDS` | 86400 | hard limit for any one ffmpeg run; a segment gets at least 20 s per frame |
 | `FFPROBE_TIMEOUT_SECONDS` | 120 | limit for reading a file's headers |
 | `VERIFY_CONCURRENCY` | 2 | uploads hashed at the same time |
 | `SWEEP_INTERVAL_SECONDS` | 60 | how often expired jobs and orphaned files are removed |
-| `X265_CRF_MIN`, `X265_CRF_MAX` | 18, 35 | accepted CRF range |
+| `X265_CRF_MIN`, `X265_CRF_MAX` | 18, 35 | accepted libx265 CRF range |
+| `X264_CRF_MIN`, `X264_CRF_MAX` | 18, 35 | accepted libx264 CRF range |
+| `SVTAV1_CRF_MIN`, `SVTAV1_CRF_MAX` | 18, 50 | accepted SVT-AV1 CRF range |
+| `VP9_CRF_MIN`, `VP9_CRF_MAX` | 15, 50 | accepted VP9 CRF range |
 | `INPUT_FORMATS` | `mov,matroska,mpegts` | ffmpeg demuxers allowed for uploads |
 | `TIMESTAMP_TOLERANCE_MS` | 2 | verification: allowed error of the last frame's timestamp |
 | `DURATION_TOLERANCE_MS` | 250 | verification: allowed error of an audio stream's duration |
@@ -146,10 +167,17 @@ read other files.
 
 ## Sizing
 
-Measured on an 8-core (16-thread) Ryzen 7 5700X with synthetic content; details in [docs/spikes.md](docs/spikes.md).
-A 2 hour 1080p60 file takes about 5 hours at preset `slow` and about 32 hours at `veryslow`. Jobs run one at a
-time. On other hardware, start with `CONCURRENT_SEGMENTS x THREADS_PER_SEGMENT` equal to the number of hardware
-threads.
+Jobs run one at a time. Unless configured, a segment gets up to 4 threads and as many segments run at once as
+the processors allow (16 processors: 4 segments of 4 threads), respecting a container's CPU limit. Memory is not
+taken into account; on a machine with many processors and little memory, lower `CONCURRENT_SEGMENTS`.
+
+Each server measures its own speed for ETA estimates. When ffmpeg's version output, the processor, the layout
+or the offered presets differ from the last measurement, startup encodes a short 720p clip with every preset
+before the service answers. That took under 5 minutes for 32 presets on an 8-core Ryzen 7 5700X, mostly for the
+slow VP9 presets; other starts spent about 2 seconds on the scan. The values are rough: larger resolutions are
+derived from 720p by pixel count, and finished segments correct them. A library upgrade that leaves
+`ffmpeg -version` unchanged goes unnoticed; to measure again, run
+`sqlite3 "$SQLITE_PATH" "DELETE FROM benchmark"` and restart.
 
 ## Operations
 
@@ -195,8 +223,8 @@ tests ran with ffmpeg 9.1 and Java 21. Run a few representative files through th
 ./gradlew test
 ```
 
-The tests need ffmpeg with libx264, libx265, libopus, libvorbis, libvpx-vp9 and ac3 to generate their media,
-`/bin/sh`, and loopback networking.
+The tests need ffmpeg with libx264, libx265, libsvtav1, libvpx-vp9, libopus, libvorbis and ac3, `/bin/sh`, and
+loopback networking.
 
 ## Known limitations
 

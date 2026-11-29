@@ -3,6 +3,7 @@ package me.knighthat.transcode
 import me.knighthat.transcode.codec.CodecRegistry
 import me.knighthat.transcode.codec.Container
 import me.knighthat.transcode.codec.ContainerMatrix
+import me.knighthat.transcode.config.EncodingLayout
 import me.knighthat.transcode.media.ProcessRunner
 import me.knighthat.transcode.support.testProperties
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -65,12 +66,16 @@ class CodecTest {
             fake,
             """
             #!/bin/sh
-            echo "Encoders:"
-            echo " V..... = Video"
-            echo " ------"
-            echo " V....D libx264              libx264 H.264"
-            echo " A....D aac                  AAC"
-            echo " A....D libmp3lame           MP3"
+            case "${'$'}*" in
+              *-encoders*)
+                echo "Encoders:"
+                echo " V..... = Video"
+                echo " ------"
+                echo " V....D mpeg4                MPEG-4 part 2"
+                echo " A....D aac                  AAC"
+                echo " A....D libmp3lame           MP3"
+                ;;
+            esac
             """.trimIndent() + "\n",
         )
         fake.toFile().setExecutable(true)
@@ -79,6 +84,51 @@ class CodecTest {
 
         assertEquals(emptySet<String>(), registry.video.keys)
         assertEquals(setOf("aac"), registry.audio.keys)
+    }
+
+    @Test
+    fun `only what passes a test encode is offered`(@TempDir dir: Path) {
+        val fake = dir.resolve("ffmpeg")
+        // Lists three encoders; libopus cannot encode, and libx265 has neither 12 bit nor its slowest preset.
+        Files.writeString(
+            fake,
+            """
+            #!/bin/sh
+            case "${'$'}*" in
+              *-encoders*)
+                echo " ------"
+                echo " V....D libx265              libx265 H.265"
+                echo " A....D aac                  AAC"
+                echo " A....D libopus              libopus Opus"
+                ;;
+              *encoder=libx265*) echo "    Supported pixel formats: yuv420p yuv420p10le yuv420p12le" ;;
+              *yuv420p12le*|*veryslow*|*"-c:a libopus"*) exit 1 ;;
+            esac
+            """.trimIndent() + "\n",
+        )
+        fake.toFile().setExecutable(true)
+
+        val registry = CodecRegistry(testProperties(ffmpegPath = fake.toString()), ProcessRunner())
+
+        val encoder = registry.video.getValue("libx265")
+        assertEquals(setOf("yuv420p", "yuv420p10le"), encoder.pixelFormats)
+        assertEquals(
+            listOf("ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower"),
+            encoder.presets,
+        )
+        assertEquals(setOf("aac"), registry.audio.keys)
+    }
+
+    @Test
+    fun `the thread layout follows the processor count unless configured`() {
+        assertEquals(EncodingLayout(4, 4), EncodingLayout.resolve(16, 0, 0))
+        assertEquals(EncodingLayout(1, 2), EncodingLayout.resolve(2, 0, 0))
+        assertEquals(EncodingLayout(1, 4), EncodingLayout.resolve(6, 0, 0))
+        assertEquals(EncodingLayout(16, 4), EncodingLayout.resolve(64, 0, 0))
+        assertEquals(EncodingLayout(2, 8), EncodingLayout.resolve(16, 2, 0))
+        assertEquals(EncodingLayout(2, 8), EncodingLayout.resolve(16, 0, 8))
+        assertEquals(EncodingLayout(3, 5), EncodingLayout.resolve(16, 3, 5))
+        assertEquals(EncodingLayout(8, 1), EncodingLayout.resolve(4, 8, 0))
     }
 
     @Test

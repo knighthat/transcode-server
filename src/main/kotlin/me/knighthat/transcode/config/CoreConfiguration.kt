@@ -2,6 +2,7 @@ package me.knighthat.transcode.config
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.sqlite.SQLiteConfig
@@ -15,6 +16,18 @@ class CoreConfiguration {
 
     @Bean
     fun clock(): Clock = Clock.systemUTC()
+
+    @Bean
+    fun encodingLayout(properties: TranscodeProperties): EncodingLayout {
+        // Respects the CPU limit of a container.
+        val processors = Runtime.getRuntime().availableProcessors()
+        val layout = EncodingLayout.resolve(processors, properties.concurrentSegments, properties.threadsPerSegment)
+        LoggerFactory.getLogger(CoreConfiguration::class.java).info(
+            "{} processors: encoding {} segment(s) at once with {} thread(s) each",
+            processors, layout.concurrentSegments, layout.threadsPerSegment,
+        )
+        return layout
+    }
 
     @Bean(destroyMethod = "close")
     fun dataSource(properties: TranscodeProperties): DataSource {

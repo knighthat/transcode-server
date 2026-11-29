@@ -1,5 +1,6 @@
 package me.knighthat.transcode.pipeline
 
+import me.knighthat.transcode.config.EncodingLayout
 import me.knighthat.transcode.config.TranscodeProperties
 import me.knighthat.transcode.job.ErrorCode
 import me.knighthat.transcode.job.Job
@@ -13,7 +14,7 @@ import org.slf4j.MDC
 import org.springframework.stereotype.Component
 import java.util.concurrent.atomic.AtomicReference
 
-/** TRANSCODING: CONCURRENT_SEGMENTS workers encode the pending segments of the active job. */
+/** TRANSCODING: as many workers as [EncodingLayout] allows encode the pending segments of the active job. */
 @Component
 class TranscodeStage(
     private val encoder: SegmentEncoder,
@@ -21,6 +22,7 @@ class TranscodeStage(
     private val states: PipelineStateStore,
     private val jobs: JobRepository,
     private val properties: TranscodeProperties,
+    private val layout: EncodingLayout,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -31,7 +33,7 @@ class TranscodeStage(
         val failure = AtomicReference<PipelineFailure>()
         val context = MDC.getCopyOfContextMap()
 
-        val workers = (1..properties.concurrentSegments).map { number ->
+        val workers = (1..layout.concurrentSegments).map { number ->
             Thread.ofVirtual().name("segment-worker-$number").start {
                 context?.let(MDC::setContextMap)
                 work(job, state, abort, failure)

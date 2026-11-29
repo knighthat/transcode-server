@@ -23,8 +23,9 @@ data class TranscodeProperties(
     @field:Min(1) val retentionMinSeconds: Long,
     @field:Min(1) val retentionMaxSeconds: Long,
     @field:Min(1) val segmentSeconds: Int,
-    @field:Min(1) @field:Max(256) val concurrentSegments: Int,
-    @field:Min(1) @field:Max(256) val threadsPerSegment: Int,
+    /** 0 means: derive from the processor count, see [EncodingLayout]. */
+    @field:Min(0) @field:Max(256) val concurrentSegments: Int,
+    @field:Min(0) @field:Max(256) val threadsPerSegment: Int,
     val signingSecret: String = "",
     @field:NotBlank val storageDir: String = "",
     val sqlitePath: String = "",
@@ -39,6 +40,14 @@ data class TranscodeProperties(
     @field:Min(1) val sweepIntervalSeconds: Long,
     @field:Min(0) @field:Max(51) val x265CrfMin: Int,
     @field:Min(0) @field:Max(51) val x265CrfMax: Int,
+    @field:Min(0) @field:Max(51) val x264CrfMin: Int,
+    @field:Min(0) @field:Max(51) val x264CrfMax: Int,
+    @field:Min(0) @field:Max(63) val svtAv1CrfMin: Int,
+    @field:Min(0) @field:Max(63) val svtAv1CrfMax: Int,
+    @field:Min(0) @field:Max(63) val vp9CrfMin: Int,
+    @field:Min(0) @field:Max(63) val vp9CrfMax: Int,
+    val benchmarkEnabled: Boolean,
+    @field:Min(1) val benchmarkTimeoutSeconds: Long,
     @field:NotEmpty val inputFormats: List<String>,
     @field:Min(1) val ffmpegTimeoutSeconds: Long,
     @field:Min(1) val ffprobeTimeoutSeconds: Long,
@@ -60,9 +69,10 @@ data class TranscodeProperties(
         get() = retentionMinSeconds <= retentionMaxSeconds &&
             defaultRetentionSeconds in retentionMinSeconds..retentionMaxSeconds
 
-    @get:AssertTrue(message = "X265_CRF_MIN must not exceed X265_CRF_MAX")
+    @get:AssertTrue(message = "Each *_CRF_MIN must not exceed its *_CRF_MAX")
     val isCrfRangeValid: Boolean
-        get() = x265CrfMin <= x265CrfMax
+        get() = x265CrfMin <= x265CrfMax && x264CrfMin <= x264CrfMax && svtAv1CrfMin <= svtAv1CrfMax &&
+            vp9CrfMin <= vp9CrfMax
 
     @get:AssertTrue(message = "INPUT_FORMATS must contain only demuxer names (letters, digits, underscore)")
     val isInputFormatListValid: Boolean

@@ -6,7 +6,7 @@ import me.knighthat.transcode.job.JobStatus
 import me.knighthat.transcode.media.Cancellation
 import org.springframework.stereotype.Component
 
-/** `video.codec = libx265`: SPLITTING, TRANSCODING and MERGING, starting wherever the job currently is. */
+/** Any `video.codec` but `copy`: SPLITTING, TRANSCODING and MERGING, starting wherever the job currently is. */
 @Component
 class SegmentedPipeline(
     private val split: SplitStage,

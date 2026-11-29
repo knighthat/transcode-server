@@ -21,7 +21,7 @@ object FfmpegControl {
             stage=
             case "${'$'}*" in
               *"-f segment "*) stage=SPLIT ;;
-              *"-c:v libx265"*) stage=ENCODE ;;
+              *"-format_whitelist nut "*) stage=ENCODE ;;
               *"-f concat"*) stage=MERGE ;;
             esac
             if [ -n "${'$'}stage" ]; then

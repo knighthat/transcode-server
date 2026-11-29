@@ -60,6 +60,8 @@ class ProcessRunner {
         builder.environment().apply {
             clear()
             put("LC_ALL", "C")
+            // SVT-AV1 prints its banner regardless of ffmpeg's -v; this limits it to errors.
+            put("SVT_LOG", "1")
         }
         val process = builder.start()
         running.add(process)

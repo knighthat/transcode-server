@@ -1,5 +1,7 @@
 package me.knighthat.transcode.pipeline
 
+import me.knighthat.transcode.codec.VideoCodec
+import me.knighthat.transcode.config.EncodingLayout
 import me.knighthat.transcode.config.TranscodeProperties
 import me.knighthat.transcode.job.ErrorCode
 import me.knighthat.transcode.job.Eta
@@ -26,6 +28,7 @@ class SegmentEncoder(
     private val throughput: ThroughputRepository,
     private val storage: Storage,
     private val properties: TranscodeProperties,
+    private val layout: EncodingLayout,
 ) {
     fun encode(job: Job, state: PipelineState, segment: Segment, cancellation: Cancellation) {
         val directory = storage.workDirectory(job.id)
@@ -65,23 +68,22 @@ class SegmentEncoder(
     }
 
     private fun arguments(job: Job, state: PipelineState, segment: Segment, source: Path, target: Path): List<String> {
-        val threads = properties.threadsPerSegment.toString()
+        val threads = layout.threadsPerSegment
+        val codec = VideoCodec.fromEncoder(job.output.videoCodec)
+            ?: throw PipelineFailure(ErrorCode.INTERNAL, "${job.output.videoCodec} is not a known encoder.")
         val filters = buildList {
             if (segment.skipHead > 0 || segment.skipTail > 0) {
                 add("select=gte(n\\,${segment.skipHead})*lt(n\\,${segment.skipHead + segment.frames})")
             }
             add("setpts=PTS-STARTPTS")
         }
-        val rate = "${state.frameRate.numerator}/${state.frameRate.denominator}"
         // -noautorotate: the stored picture stays as it is, and the merge re-applies the rotation.
         return listOf("-filter_threads", "1") +
-            ffmpeg.input(source, listOf("nut"), listOf("-noautorotate", "-threads", threads)) +
+            ffmpeg.input(source, listOf("nut"), listOf("-noautorotate", "-threads", "$threads")) +
+            listOf("-map", "0:v:0", "-an", "-sn", "-dn", "-vf", filters.joinToString(",")) +
+            codec.arguments(job.output.preset!!, job.output.crf!!, threads, state.frameRate) +
             listOf(
-                "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", filters.joinToString(","),
-                "-c:v", job.output.videoCodec, "-preset", job.output.preset!!, "-crf", job.output.crf.toString(),
                 "-pix_fmt", state.plan.pixelFormat!!,
-                // pools limits x265's threads (-threads does not); fps must be the same for every segment.
-                "-x265-params", "pools=$threads:fps=$rate:log-level=error",
                 "-fps_mode", "passthrough", "-enc_time_base:v", "demux",
                 "-map_metadata", "-1", "-f", "mp4", target.toString(),
             )
