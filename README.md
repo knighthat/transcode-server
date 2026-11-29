@@ -326,3 +326,11 @@ The tests use the pinned Java runtime and ffmpeg. They need Linux x86_64, `/bin/
   fail.
 - Display rotation is preserved; mirrored display matrices are not.
 - A client that trickles an upload very slowly keeps its job open, even past the deadline.
+
+## License
+
+Copyright 2026 knighthat. Licensed under the [Apache License, Version 2.0](LICENSE).
+
+That covers this project's own code. What the build puts beside it or inside the jar keeps its own license: the
+pinned [ffmpeg](#ffmpeg) is under the GPL, the Java runtime's terms are in `dist/jre/legal`, and each bundled
+library has its own.
