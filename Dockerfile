@@ -9,10 +9,10 @@ RUN ./gradlew --no-daemon assemble
 FROM debian:trixie-slim
 RUN useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin transcode \
     && install -d -o transcode -g transcode /data
-COPY --from=build /src/build/start.sh /app/
-COPY --from=build /src/build/transcode-server /app/transcode-server
-COPY --from=build /src/build/ffmpeg /app/ffmpeg
-COPY --from=build /src/build/jre /app/jre
+COPY --from=build /src/dist/start.sh /app/
+COPY --from=build /src/dist/transcode-server /app/transcode-server
+COPY --from=build /src/dist/ffmpeg /app/ffmpeg
+COPY --from=build /src/dist/jre /app/jre
 USER transcode
 # Most of the memory belongs to the ffmpeg processes, not to the JVM.
 ENV STORAGE_DIR=/data JAVA_OPTS=-XX:MaxRAMPercentage=15

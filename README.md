@@ -24,10 +24,10 @@ Java runtime and ffmpeg.
 This lays out everything a server needs:
 
 ```
-build/start.sh                                  launch script
-build/transcode-server/transcode-server.jar     the service
-build/ffmpeg/                                   ffmpeg: bin/, lib/ and its license
-build/jre/                                      Java runtime
+dist/start.sh                                   launch script
+dist/transcode-server/transcode-server.jar      the service
+dist/ffmpeg/                                    ffmpeg: bin/, lib/ and its license
+dist/jre/                                       Java runtime
 ```
 
 Copy these four, keeping their relative places, and start the script:
@@ -35,15 +35,15 @@ Copy these four, keeping their relative places, and start the script:
 ```sh
 export SIGNING_SECRET="$(openssl rand -base64 48)"   # keep it: changing it invalidates issued URLs
 export STORAGE_DIR=/var/lib/transcode                # writable by the service user, not containing '%'
-build/start.sh
+dist/start.sh
 ```
 
 The script passes `JAVA_OPTS` to the JVM and its own arguments to the service.
 
 Instead of exporting variables, copy [.env.example](.env.example) to `.env` next to the script
-(`build/.env`), or name another file with `ENV_FILE`. It holds one `NAME=value` per line, taken literally, so
+(`dist/.env`), or name another file with `ENV_FILE`. It holds one `NAME=value` per line, taken literally, so
 without quotes. Variables already set in the environment win. Make the file readable by the service user only.
-`./gradlew clean` deletes `build/`, including a `.env` kept there.
+`./gradlew clean` removes what the build put into `dist/` and leaves a `.env` there alone.
 
 ## Java
 
@@ -52,14 +52,14 @@ to itself, unless it is already set. **Many machines set `JAVA_HOME` globally; t
 the pinned runtime there, unset it:
 
 ```sh
-env -u JAVA_HOME build/start.sh
-JAVA_HOME=/opt/my-jdk build/start.sh    # another Java, 21 or newer
+env -u JAVA_HOME dist/start.sh
+JAVA_HOME=/opt/my-jdk dist/start.sh    # another Java, 21 or newer
 ```
 
 The pinned runtime is an [Eclipse Temurin](https://adoptium.net) 25 JRE for Linux x86_64, checked against its
 SHA-256. To change it, edit `jreRelease`, `jreBuild` and `jreSha256` in `build.gradle.kts`; it receives no
 updates otherwise. `-PjreArchive=/path/to/archive.tar.gz` builds without the download. Its license and notices
-are in `build/jre/legal`.
+are in `dist/jre/legal`.
 
 ## ffmpeg
 
@@ -67,8 +67,8 @@ The service runs `bin/ffmpeg` and `bin/ffprobe` of the directory named by `FFMPE
 it to the `ffmpeg` directory next to itself, unless it is already set:
 
 ```sh
-FFMPEG_HOME=/opt/my-ffmpeg build/start.sh    # another build
-FFMPEG_HOME=/usr build/start.sh              # the one installed on the machine
+FFMPEG_HOME=/opt/my-ffmpeg dist/start.sh    # another build
+FFMPEG_HOME=/usr dist/start.sh              # the one installed on the machine
 ```
 
 Such a build must run without `LD_LIBRARY_PATH`: ffmpeg is started with an almost empty environment. Only
@@ -76,7 +76,7 @@ ffmpeg 9.1 is tested. Running the jar without the script requires `FFMPEG_HOME` 
 
 **The pinned build** is one fixed [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) release
 (formerly BtbN): the shared GPL build of ffmpeg 9.1 for Linux x86_64, about 200 MB unpacked. Its SHA-256 is
-checked when it is unpacked into `build/ffmpeg`. To change the version, edit `ffmpegRelease`, `ffmpegBuild` and
+checked when it is unpacked into `dist/ffmpeg`. To change the version, edit `ffmpegRelease`, `ffmpegBuild` and
 `ffmpegSha256` in `build.gradle.kts`, taking the checksum from the release's `checksums.sha256`. FFmpeg-Builds
 keeps the last build of each month for two years and other daily builds for only 14 days, so **pin a month's
 last build**. To build without the download, or after a release is gone, keep a copy of the archive and run

@@ -12,3 +12,4 @@ data/
 *.db-wal
 __pycache__/
 .env
+/dist/

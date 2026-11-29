@@ -164,12 +164,13 @@ abstract class UnpackFfmpeg : UnpackArchive() {
 
 /*
  * `./gradlew assemble` lays out what a server needs:
- *   build/start.sh           launch script
- *   build/transcode-server/  the executable jar
- *   build/ffmpeg/            the pinned ffmpeg, the script's default FFMPEG_HOME
- *   build/jre/               the pinned Java runtime, the script's default JAVA_HOME
+ *   dist/start.sh           launch script
+ *   dist/transcode-server/  the executable jar
+ *   dist/ffmpeg/            the pinned ffmpeg, the script's default FFMPEG_HOME
+ *   dist/jre/               the pinned Java runtime, the script's default JAVA_HOME
  */
-val ffmpegHome = layout.buildDirectory.dir("ffmpeg")
+val dist = layout.projectDirectory.dir("dist")
+val ffmpegHome = dist.dir("ffmpeg")
 
 val unpackFfmpeg = tasks.register<UnpackFfmpeg>("unpackFfmpeg") {
     // -PffmpegArchive=<file> supplies the same archive from disk, for builds that cannot download it.
@@ -179,7 +180,7 @@ val unpackFfmpeg = tasks.register<UnpackFfmpeg>("unpackFfmpeg") {
     output = ffmpegHome
 }
 
-val jreHome = layout.buildDirectory.dir("jre")
+val jreHome = dist.dir("jre")
 
 val unpackJre = tasks.register<UnpackArchive>("unpackJre") {
     // -PjreArchive=<file>, like -PffmpegArchive.
@@ -191,21 +192,26 @@ val unpackJre = tasks.register<UnpackArchive>("unpackJre") {
 
 val launchScript = tasks.register("launchScript") {
     val source = layout.projectDirectory.file("src/dist/start.sh")
-    val target = layout.buildDirectory.file("start.sh")
+    val target = dist.file("start.sh")
     inputs.file(source)
     outputs.file(target)
     doLast {
-        val script = target.get().asFile
+        val script = target.asFile
         source.asFile.copyTo(script, overwrite = true)
         check(script.setExecutable(true, false)) { "Cannot make $script executable" }
     }
 }
 
 tasks.bootJar {
-    destinationDirectory = layout.buildDirectory.dir("transcode-server")
+    destinationDirectory = dist.dir("transcode-server")
     archiveFileName = "transcode-server.jar"
     // The SQLite driver loads a native library, which Java 24 and newer warn about unless it is allowed.
     manifest.attributes("Enable-Native-Access" to "ALL-UNNAMED")
+}
+
+// Only what the build put there: a .env or anything else kept in dist/ stays.
+tasks.clean {
+    delete(ffmpegHome, jreHome, dist.dir("transcode-server"), dist.file("start.sh"))
 }
 
 tasks.assemble {
@@ -221,10 +227,10 @@ tasks.test {
     useJUnitPlatform()
     // The tests run what is shipped: on the pinned Java runtime, with the pinned ffmpeg.
     dependsOn(unpackFfmpeg, unpackJre)
-    executable = jreHome.get().file("bin/java").asFile.absolutePath
+    executable = jreHome.file("bin/java").asFile.absolutePath
     // The jar's manifest allows this when the server runs; see bootJar.
     jvmArgs("--enable-native-access=ALL-UNNAMED")
-    systemProperty("transcode.test.ffmpeg-home", ffmpegHome.get().asFile.absolutePath)
+    systemProperty("transcode.test.ffmpeg-home", ffmpegHome.asFile.absolutePath)
     // A hung ffmpeg or socket must fail a test, not the whole build.
     systemProperty("junit.jupiter.execution.timeout.default", "3 m")
     systemProperty("junit.jupiter.execution.timeout.thread.mode.default", "SEPARATE_THREAD")
