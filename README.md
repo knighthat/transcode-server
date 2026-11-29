@@ -57,9 +57,9 @@ JAVA_HOME=/opt/my-jdk dist/start.sh    # another Java, 21 or newer
 ```
 
 The pinned runtime is an [Eclipse Temurin](https://adoptium.net) 25 JRE for Linux x86_64, checked against its
-SHA-256. To change it, edit `jreRelease`, `jreBuild` and `jreSha256` in `build.gradle.kts`; it receives no
-updates otherwise. `-PjreArchive=/path/to/archive.tar.gz` builds without the download. Its license and notices
-are in `dist/jre/legal`.
+SHA-256. To change it, edit the `jre` and `jre-sha256` versions and the `jre` library's file name in
+`gradle/libs.versions.toml`; it receives no updates otherwise. `-PjreArchive=/path/to/archive.tar.gz` builds
+without the download. Its license and notices are in `dist/jre/legal`.
 
 ## ffmpeg
 
@@ -76,9 +76,9 @@ ffmpeg 9.1 is tested. Running the jar without the script requires `FFMPEG_HOME` 
 
 **The pinned build** is one fixed [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds) release
 (formerly BtbN): the shared GPL build of ffmpeg 9.1 for Linux x86_64, about 200 MB unpacked. Its SHA-256 is
-checked when it is unpacked into `dist/ffmpeg`. To change the version, edit `ffmpegRelease`, `ffmpegBuild` and
-`ffmpegSha256` in `build.gradle.kts`, taking the checksum from the release's `checksums.sha256`. FFmpeg-Builds
-keeps the last build of each month for two years and other daily builds for only 14 days, so **pin a month's
+checked when it is unpacked into `dist/ffmpeg`. To change the version, edit the `ffmpeg` and `ffmpeg-sha256`
+versions and the `ffmpeg` library's file name in `gradle/libs.versions.toml`, taking the checksum from the
+release's `checksums.sha256`. FFmpeg-Builds keeps the last build of each month for two years and other daily builds for only 14 days, so **pin a month's
 last build**. To build without the download, or after a release is gone, keep a copy of the archive and run
 `./gradlew assemble -PffmpegArchive=/path/to/archive.tar.xz`.
 

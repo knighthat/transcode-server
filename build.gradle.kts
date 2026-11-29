@@ -2,31 +2,14 @@ import java.security.MessageDigest
 import javax.inject.Inject
 
 plugins {
-    kotlin("jvm") version "2.4.21"
-    kotlin("plugin.spring") version "2.4.21"
-    id("org.springframework.boot") version "4.2.0"
-    id("io.spring.dependency-management") version "1.1.7"
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.spring)
+    alias(libs.plugins.spring.boot)
+    alias(libs.plugins.spring.dependency.management)
 }
 
 group = "me.knighthat"
 version = "0.1.0"
-
-/*
- * The ffmpeg that is put next to the server: a shared GPL build for linux x86_64 from FFmpeg-Builds (formerly BtbN).
- * To change it, take the release tag, the file name and its line in the release's checksums.sha256. Only the
- * last build of each month is kept (for two years); daily builds disappear after 14 days.
- */
-val ffmpegRelease = "autobuild-2026-11-28-13-45"
-val ffmpegBuild = "ffmpeg-n9.1-6-gb2efecda3d-linux64-gpl-shared-9.1"
-val ffmpegSha256 = "a207ab53b600655f9cd70580bc555adc6e7bcc8c32ac476599f6b7a926bfa928"
-
-/*
- * The Java runtime that is put next to the server: an Eclipse Temurin JRE for linux x86_64. To change it, take the
- * release tag, the file name and its SHA-256 from https://github.com/adoptium/temurin25-binaries/releases.
- */
-val jreRelease = "jdk-25.0.5.1+2"
-val jreBuild = "OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2"
-val jreSha256 = "2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf"
 
 repositories {
     mavenCentral()
@@ -56,8 +39,9 @@ val ffmpegArchive = configurations.create("ffmpegArchive") { isTransitive = fals
 val jreArchive = configurations.create("jreArchive") { isTransitive = false }
 
 dependencies {
-    ffmpegArchive("ffmpeg-builds:$ffmpegBuild:$ffmpegRelease@tar.xz")
-    jreArchive("temurin:$jreBuild:$jreRelease@tar.gz")
+    // Which builds, and their checksums, are in gradle/libs.versions.toml.
+    ffmpegArchive(variantOf(libs.ffmpeg) { artifactType("tar.xz") })
+    jreArchive(variantOf(libs.jre) { artifactType("tar.gz") })
 
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
@@ -176,7 +160,7 @@ val unpackFfmpeg = tasks.register<UnpackFfmpeg>("unpackFfmpeg") {
     // -PffmpegArchive=<file> supplies the same archive from disk, for builds that cannot download it.
     val local = providers.gradleProperty("ffmpegArchive")
     if (local.isPresent) archive.from(local.get()) else archive.from(ffmpegArchive)
-    sha256 = ffmpegSha256
+    sha256 = libs.versions.ffmpeg.sha256
     output = ffmpegHome
 }
 
@@ -186,7 +170,7 @@ val unpackJre = tasks.register<UnpackArchive>("unpackJre") {
     // -PjreArchive=<file>, like -PffmpegArchive.
     val local = providers.gradleProperty("jreArchive")
     if (local.isPresent) archive.from(local.get()) else archive.from(jreArchive)
-    sha256 = jreSha256
+    sha256 = libs.versions.jre.sha256
     output = jreHome
 }
 
