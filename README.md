@@ -128,6 +128,7 @@ curl -C - -o output.mp4 "$DOWNLOAD_URL"
 | `POST /v1/transcodes` | reserve a job: `201`, `Location`, `upload_url`, `expires` |
 | `HEAD {upload_url}` | `Upload-Offset` and `Upload-Length` |
 | `PATCH {upload_url}` | append bytes: `204`, or `200` with queue position and ETA when complete |
+| `GET /v1/transcodes` | the queue: `jobs`, each with the fields of its status, from queue position 0 on |
 | `GET /v1/transcodes/{id}` | status, progress, ETA, segments, `estimated_size_bytes`, `video_copied`, `expires`, `download_url`, `error` |
 | `GET {download_url}` | the result; `Range`, `If-Range`, `If-None-Match` and `HEAD` are supported |
 
@@ -138,6 +139,10 @@ whether it was requested or the video [already matched](#streams-that-already-ma
 
 `expires` is the upload deadline in `RESERVED`, `UPLOADING` and `EXPIRED`, the download deadline in `FINISHED`,
 and `null` otherwise.
+
+The queue holds the jobs whose upload is complete and that are not done: `VERIFYING`, `QUEUED`, `SPLITTING`,
+`TRANSCODING` and `MERGING`. A job being processed comes first, the others follow in the order their uploads
+completed.
 
 | upload request answer | meaning |
 |---|---|
@@ -283,8 +288,9 @@ upgrade that leaves `ffmpeg -version` unchanged goes unnoticed; to measure again
 
 ## Security
 
-- Ids are random UUIDv4. Whoever knows a job id can read its status, including the download URL: treat ids as
-  secrets, in logs too.
+- Ids are random UUIDv4. Whoever knows a job id can read its status, including the download URL.
+  `GET /v1/transcodes` lists the ids of all queued jobs, so **everyone who can reach the service can download
+  their results**.
 - Upload and download URLs are signed with HMAC-SHA256 and expire.
 - ffmpeg and ffprobe get argument lists (no shell), `-nostdin`, an almost empty environment, a protocol
   whitelist of `file`, a demuxer whitelist, and hard and stall timeouts. No client string becomes an argument:

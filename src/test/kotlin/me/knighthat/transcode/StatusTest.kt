@@ -166,6 +166,37 @@ class StatusTest : IntegrationTest() {
     }
 
     @Test
+    fun `the queue lists pending jobs from its head on, as their status shows them`() {
+        val ids = (1..3).map { reserveFile(content).id }
+        listOf("VERIFYING", "TRANSCODING", "QUEUED").forEachIndexed { index, state ->
+            set(ids[index], "status = '$state', upload_completed_at = ${index + 1}, width = 1920, height = 1080, " +
+                "estimated_frames = 150, estimated_duration = 6")
+        }
+
+        val response = get("/v1/transcodes")
+
+        assertEquals(200, response.statusCode()) { String(response.body()) }
+        assertEquals("no-store", response.header("Cache-Control"))
+        val listed = response.json()["jobs"].toList()
+        assertEquals(listOf(ids[1], ids[0], ids[2]).map(UUID::toString), listed.map { it["id"].asString() })
+        assertEquals(listOf(0, 1, 2), listed.map { it["queue_position"].asInt() })
+        assertTrue(listed.none { it["eta_seconds"].isNull })
+        assertEquals(listOf(ids[1], ids[0], ids[2]).map(::status), listed)
+    }
+
+    @ParameterizedTest
+    @EnumSource(JobStatus::class)
+    fun `the queue holds only jobs that are uploaded and not done`(state: JobStatus) {
+        val id = reserveFile(content).id
+        set(id, "status = '${state.name}', upload_completed_at = 1")
+
+        val listed = get("/v1/transcodes").json()["jobs"].toList()
+
+        val expected = if (state in JobStatus.PENDING_WORK) listOf(id.toString()) else emptyList()
+        assertEquals(expected, listed.map { it["id"].asString() })
+    }
+
+    @Test
     fun `progress and eta of a split job come from its segments`() {
         val id = reserveFile(content).id
         set(id, "status = 'TRANSCODING', upload_completed_at = 1, width = 1920, height = 1080")

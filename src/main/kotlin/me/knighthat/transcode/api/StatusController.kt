@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty
 import jakarta.servlet.http.HttpServletRequest
 import me.knighthat.transcode.job.ErrorCode
 import me.knighthat.transcode.job.JobStatus
+import me.knighthat.transcode.job.JobView
 import me.knighthat.transcode.job.StatusService
 import me.knighthat.transcode.security.Purpose
 import me.knighthat.transcode.security.SignedUrls
@@ -36,6 +37,8 @@ data class StatusResponse(
     val error: JobError?,
 )
 
+data class QueueResponse(val jobs: List<StatusResponse>)
+
 @RestController
 class StatusController(private val status: StatusService, private val signedUrls: SignedUrls) {
 
@@ -49,21 +52,32 @@ class StatusController(private val status: StatusService, private val signedUrls
         } else {
             null
         }
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
-            StatusResponse(
-                id = job.id,
-                status = job.status,
-                queuePosition = view.queue.position,
-                progress = view.progress,
-                etaSeconds = view.queue.etaSeconds,
-                segments = view.segments?.let { SegmentCounts(it.done, it.total) },
-                videoCopied = job.output.copiesVideo,
-                estimatedSizeBytes = view.estimatedSizeBytes,
-                expires = view.expires,
-                downloadUrl = downloadUrl,
-                error = job.errorCode?.takeIf { job.status == JobStatus.FAILED }
-                    ?.let { JobError(it, job.errorMessage.orEmpty()) },
-            ),
+        return uncached(response(view, downloadUrl))
+    }
+
+    /** Pending jobs only, so none of them has a download. */
+    @GetMapping("/v1/transcodes")
+    fun queue(): ResponseEntity<QueueResponse> =
+        uncached(QueueResponse(status.queued().map { response(it, downloadUrl = null) }))
+
+    private fun <T : Any> uncached(body: T): ResponseEntity<T> =
+        ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body)
+
+    private fun response(view: JobView, downloadUrl: String?): StatusResponse {
+        val job = view.job
+        return StatusResponse(
+            id = job.id,
+            status = job.status,
+            queuePosition = view.queue.position,
+            progress = view.progress,
+            etaSeconds = view.queue.etaSeconds,
+            segments = view.segments?.let { SegmentCounts(it.done, it.total) },
+            videoCopied = job.output.copiesVideo,
+            estimatedSizeBytes = view.estimatedSizeBytes,
+            expires = view.expires,
+            downloadUrl = downloadUrl,
+            error = job.errorCode?.takeIf { job.status == JobStatus.FAILED }
+                ?.let { JobError(it, job.errorMessage.orEmpty()) },
         )
     }
 }

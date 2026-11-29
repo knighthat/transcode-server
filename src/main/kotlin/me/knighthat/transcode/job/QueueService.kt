@@ -24,6 +24,16 @@ class QueueService(
         return QueueView(ahead.size, Eta.total((ahead + job).map(::remainingSeconds)))
     }
 
+    /** Every pending job from the head of the queue on, all taken from one reading of it. */
+    fun list(): List<Pair<Job, QueueView>> {
+        // The sort is stable: the active job moves to the head, the others stay in upload-completion order.
+        val ordered = jobs.pendingInOrder().sortedBy { it.status !in JobStatus.PROCESSING }
+        val remaining = ordered.map(::remainingSeconds)
+        return ordered.mapIndexed { position, job ->
+            job to QueueView(position, Eta.total(remaining.take(position + 1)))
+        }
+    }
+
     private fun remainingSeconds(job: Job): Double? {
         // Encoding speeds say nothing about a remux, even one that has a preset because its video matched.
         if (job.output.copiesVideo) return null

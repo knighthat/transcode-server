@@ -23,8 +23,15 @@ class StatusService(
 ) {
     fun view(id: UUID): JobView? {
         val job = lifecycle.current(id) ?: return null
-        val summary = segments.summary(id)
-        return JobView(job, queue.view(job), progress(job, summary), summary, expires(job))
+        return view(job, queue.view(job))
+    }
+
+    /** The jobs in the queue, from its head on. No deadline applies to a job while it is in there. */
+    fun queued(): List<JobView> = queue.list().map { (job, queueView) -> view(job, queueView) }
+
+    private fun view(job: Job, queueView: QueueView): JobView {
+        val summary = segments.summary(job.id)
+        return JobView(job, queueView, progress(job, summary), summary, expires(job))
     }
 
     private fun progress(job: Job, summary: SegmentSummary?): Double? = when {

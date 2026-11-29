@@ -11,10 +11,7 @@ import me.knighthat.transcode.job.SegmentSummary
 import me.knighthat.transcode.storage.DiskSpace
 import org.springframework.stereotype.Component
 
-/**
- * Gauges read at scrape time. None of them names a job: whoever knows a job id can read its status and from
- * there its download URL, so ids appear in logs only.
- */
+/** Gauges read at scrape time. None of them names a job. */
 @Component
 class TranscodeMetrics(
     private val jobs: JobRepository,
